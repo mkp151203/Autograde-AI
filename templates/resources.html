@@ -1,0 +1,825 @@
+{% extends "base.html" %}
+
+{% block title %}Resources — AI Classroom{% endblock %}
+
+{% block breadcrumb %}
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
+<span class="separator">›</span>
+<span style="color: var(--text-primary); font-weight: 500;">Resources</span>
+{% endblock %}
+
+{% block content %}
+<style>
+    @keyframes pulse {
+        0%, 100% { opacity: 0.6; }
+        50% { opacity: 1; }
+    }
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+    .hidden { display: none !important; }
+    
+    /* Tabs */
+    .tabs-container { 
+        display: flex; 
+        gap: 0.5rem; 
+        margin-bottom: 1.5rem; 
+        border-bottom: 1px solid var(--border-subtle);
+        padding-bottom: 0;
+    }
+    .tab-btn {
+        padding: 0.75rem 1.5rem;
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: var(--text-secondary);
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+        transition: all 0.2s;
+    }
+    .tab-btn:hover { color: var(--text-primary); }
+    .tab-btn.active {
+        color: var(--accent-indigo);
+        border-bottom-color: var(--accent-indigo);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    
+    /* Resource Cards */
+    .resource-result-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        margin-bottom: 1rem;
+    }
+    .resource-result-header {
+        padding: 1.25rem;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+    }
+    .module-section {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+    .module-section:last-child { border-bottom: none; }
+    .module-title {
+        font-weight: 600;
+        color: var(--text-primary);
+        font-size: 1rem;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .module-description {
+        color: var(--text-secondary);
+        font-size: 0.875rem;
+        margin-bottom: 1rem;
+        line-height: 1.5;
+    }
+    
+    /* Resource Item */
+    .resource-item {
+        display: flex;
+        gap: 1rem;
+        padding: 0.75rem;
+        background: var(--bg-secondary);
+        border-radius: var(--radius-md);
+        margin-bottom: 0.5rem;
+        transition: all 0.2s;
+        text-decoration: none;
+        color: inherit;
+    }
+    .resource-item:hover {
+        background: var(--bg-hover);
+        transform: translateX(4px);
+    }
+    .resource-thumbnail {
+        width: 100px;
+        height: 70px;
+        border-radius: var(--radius-sm);
+        object-fit: cover;
+        background: var(--bg-main);
+        flex-shrink: 0;
+    }
+    .resource-thumbnail.placeholder {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.75rem;
+        background: var(--accent-indigo-dim);
+    }
+    .resource-item-info { flex: 1; min-width: 0; }
+    .resource-item-title {
+        font-weight: 500;
+        font-size: 0.9rem;
+        color: var(--text-primary);
+        margin-bottom: 0.25rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .resource-item-meta {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+    }
+    .resource-type-badge {
+        font-size: 0.7rem;
+        padding: 0.2rem 0.5rem;
+        border-radius: 999px;
+        font-weight: 500;
+        text-transform: uppercase;
+    }
+    .badge-video { background: #fee2e2; color: #dc2626; }
+    .badge-book { background: #dbeafe; color: #2563eb; }
+    .badge-article { background: #d1fae5; color: #059669; }
+    .badge-course { background: #fef3c7; color: #d97706; }
+    
+    /* Practice Questions */
+    .practice-questions {
+        margin-top: 1rem;
+        padding: 0.75rem;
+        background: var(--accent-amber-dim);
+        border-radius: var(--radius-md);
+        border-left: 3px solid var(--accent-amber);
+    }
+    .practice-questions h5 {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--accent-amber);
+        margin-bottom: 0.5rem;
+    }
+    .practice-questions ol {
+        margin: 0;
+        padding-left: 1.25rem;
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+    }
+    .practice-questions li { margin-bottom: 0.25rem; }
+    
+    /* Saved Resource Card */
+    .saved-resource-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        padding: 1.25rem;
+        display: flex;
+        gap: 1rem;
+        align-items: flex-start;
+        transition: all 0.2s;
+    }
+    .saved-resource-card:hover {
+        border-color: var(--accent-indigo);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    
+    /* Save Modal */
+    .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,0.6);
+        backdrop-filter: blur(4px);
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .modal-content {
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        width: 90%;
+        max-width: 500px;
+        max-height: 80vh;
+        overflow-y: auto;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+    }
+    .modal-header {
+        padding: 1.25rem;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .modal-body { padding: 1.25rem; }
+    .modal-footer {
+        padding: 1rem 1.25rem;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+    }
+    
+    /* Form elements */
+    .form-group { margin-bottom: 1rem; }
+    .form-label {
+        display: block;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+    }
+    .form-select, .form-input {
+        width: 100%;
+        padding: 0.625rem 0.875rem;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        font-size: 0.9rem;
+    }
+    .form-select:focus, .form-input:focus {
+        outline: none;
+        border-color: var(--accent-indigo);
+    }
+    
+    .spinner {
+        width: 20px;
+        height: 20px;
+        border: 2px solid transparent;
+        border-top-color: currentColor;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+    }
+</style>
+
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div class="page-header-text">
+        <h2>📚 Resource Library</h2>
+        <p>AI-curated study materials from your syllabus or custom topics</p>
+    </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs-container">
+    <button class="tab-btn active" onclick="switchTab('generate')">
+        ✨ Generate Resources
+    </button>
+    <button class="tab-btn" onclick="switchTab('saved')">
+        💾 Saved Resources
+    </button>
+</div>
+
+<!-- Generate Tab -->
+<div id="tab-generate" class="tab-content active">
+    <!-- Upload Section -->
+    <div class="card" style="margin-bottom: 1.5rem;">
+        <div class="card-body">
+            <div style="display: flex; gap: 1.5rem; align-items: flex-start;">
+                <div style="width: 56px; height: 56px; background: var(--accent-indigo-dim); border-radius: var(--radius-lg); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0;">
+                    📄
+                </div>
+                <div style="flex: 1;">
+                    <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem;">Upload Syllabus PDF</h3>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1rem;">
+                        Upload your course syllabus and AI will generate a comprehensive study guide with videos, books, articles, and practice questions.
+                    </p>
+                    <form id="uploadForm" style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;">
+                        <input type="file" name="file" accept=".pdf" id="syllabusFile" 
+                            style="flex: 1; min-width: 200px; padding: 0.5rem; border: 1px dashed var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-main); color: var(--text-secondary);">
+                        <button type="submit" id="generateBtn" class="btn btn-primary">
+                            <span id="generateBtnText">Generate Study Guide</span>
+                            <div id="generateBtnSpinner" class="spinner hidden" style="margin-left: 0.5rem;"></div>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Custom Query Section -->
+    <div class="card" style="margin-bottom: 1.5rem;">
+        <div class="card-body">
+            <div style="display: flex; gap: 1.5rem; align-items: flex-start;">
+                <div style="width: 56px; height: 56px; background: var(--accent-green-dim); border-radius: var(--radius-lg); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0;">
+                    🔍
+                </div>
+                <div style="flex: 1;">
+                    <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem;">Custom Topic Search</h3>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1rem;">
+                        Enter any topic or learning objective and AI will find the best educational resources.
+                    </p>
+                    <form id="customQueryForm" style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                        <input type="text" id="customQuery" placeholder="e.g., Machine Learning fundamentals for beginners"
+                            style="flex: 1; min-width: 250px; padding: 0.625rem 1rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-primary);">
+                        <button type="submit" id="searchBtn" class="btn btn-primary" style="background: var(--accent-green);">
+                            <span id="searchBtnText">Find Resources</span>
+                            <div id="searchBtnSpinner" class="spinner hidden" style="margin-left: 0.5rem;"></div>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Progress Area -->
+    <div id="progressArea" class="hidden card" style="margin-bottom: 1.5rem;">
+        <div class="card-body" style="text-align: center; padding: 2rem;">
+            <div class="spinner" style="width: 40px; height: 40px; margin: 0 auto 1rem; border-width: 3px; color: var(--accent-indigo);"></div>
+            <h4 style="margin-bottom: 0.5rem;">Generating Resources...</h4>
+            <p id="statusText" style="color: var(--text-secondary); font-size: 0.9rem;">
+                Analyzing content and finding the best educational resources. This may take 30-60 seconds.
+            </p>
+        </div>
+    </div>
+    
+    <!-- Error Area -->
+    <div id="errorArea" class="hidden" style="margin-bottom: 1.5rem; padding: 1rem; background: #fef2f2; color: #991b1b; border-radius: var(--radius-md); border: 1px solid #fca5a5;">
+        ⚠️ <span id="errorText">Error message</span>
+    </div>
+    
+    <!-- Results Area -->
+    <div id="resultsArea" class="hidden">
+        <!-- Actions Bar -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h3 style="font-size: 1.1rem; font-weight: 600;">Generated Resources</h3>
+            <div style="display: flex; gap: 0.75rem;">
+                <button onclick="openSaveModal()" class="btn" style="background: var(--accent-indigo); color: white;">
+                    💾 Save to Library
+                </button>
+                <a href="#" id="downloadPdfBtn" target="_blank" class="btn" style="background: var(--accent-green); color: white;">
+                    📄 Download PDF
+                </a>
+            </div>
+        </div>
+        
+        <!-- Resource Results Container -->
+        <div id="resourceResults"></div>
+    </div>
+</div>
+
+<!-- Saved Tab -->
+<div id="tab-saved" class="tab-content">
+    <!-- Filter -->
+    <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
+        <select id="savedCourseFilter" class="form-select" style="width: auto; min-width: 200px;" onchange="loadSavedResources()">
+            <option value="">All Courses</option>
+            {% for course in courses %}
+            <option value="{{ course.id }}">{{ course.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    
+    <!-- Saved Resources Grid -->
+    <div id="savedResourcesGrid" class="grid-2">
+        <!-- Populated by JS -->
+    </div>
+    
+    <div id="noSavedResources" class="hidden" style="text-align: center; padding: 3rem; color: var(--text-secondary);">
+        <div style="font-size: 3rem; margin-bottom: 1rem;">📭</div>
+        <p>No saved resources yet. Generate resources and save them to your library!</p>
+    </div>
+</div>
+
+<!-- Save Modal -->
+<div id="saveModal" class="modal-overlay hidden">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 style="font-size: 1.1rem; font-weight: 600;">💾 Save Resource</h3>
+            <button onclick="closeSaveModal()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-secondary);">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">Resource Title</label>
+                <input type="text" id="saveTitle" class="form-input" placeholder="Enter a title for this resource">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Save to Course (Optional)</label>
+                <select id="saveCourse" class="form-select">
+                    <option value="">General (No Course)</option>
+                    {% for course in courses %}
+                    <option value="{{ course.id }}" data-name="{{ course.name }}">{{ course.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Description (Optional)</label>
+                <textarea id="saveDescription" class="form-input" rows="2" placeholder="Add notes about this resource"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button onclick="closeSaveModal()" class="btn" style="background: var(--bg-secondary);">Cancel</button>
+            <button onclick="saveResource()" class="btn btn-primary">Save Resource</button>
+        </div>
+    </div>
+</div>
+
+<!-- View Resource Modal -->
+<div id="viewModal" class="modal-overlay hidden">
+    <div class="modal-content" style="max-width: 800px; max-height: 90vh;">
+        <div class="modal-header">
+            <h3 id="viewModalTitle" style="font-size: 1.1rem; font-weight: 600;">Resource Details</h3>
+            <button onclick="closeViewModal()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-secondary);">&times;</button>
+        </div>
+        <div class="modal-body" id="viewModalBody" style="max-height: 60vh; overflow-y: auto;">
+            <!-- Populated by JS -->
+        </div>
+        <div class="modal-footer">
+            <button onclick="deleteCurrentResource()" class="btn" style="background: #ef4444; color: white;">🗑️ Delete</button>
+            <a href="#" id="viewModalPdf" target="_blank" class="btn" style="background: var(--accent-green); color: white;">📄 Download PDF</a>
+            <button onclick="closeViewModal()" class="btn btn-primary">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentGeneratedData = null;
+    let currentPdfUrl = null;
+    let currentQuery = null;
+    let currentViewResourceId = null;
+    
+    // Tab switching
+    function switchTab(tab) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+        
+        document.querySelector(`[onclick="switchTab('${tab}')"]`).classList.add('active');
+        document.getElementById(`tab-${tab}`).classList.add('active');
+        
+        if (tab === 'saved') {
+            loadSavedResources();
+        }
+    }
+    
+    // Upload form handler
+    document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const file = document.getElementById('syllabusFile').files[0];
+        if (!file) {
+            alert('Please select a PDF file.');
+            return;
+        }
+        
+        showProgress();
+        setButtonLoading('generateBtn', true);
+        
+        const formData = new FormData();
+        formData.append('file', file);
+        
+        try {
+            const response = await fetch('/api/generate-resources', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+            
+            if (!response.ok) throw new Error(data.error || 'Failed to generate resources');
+            
+            currentGeneratedData = data.data;
+            currentPdfUrl = data.download_url;
+            currentQuery = data.data?.course_name || file.name;
+            
+            displayResults(data.data, data.download_url);
+        } catch (err) {
+            showError(err.message);
+        } finally {
+            hideProgress();
+            setButtonLoading('generateBtn', false);
+        }
+    });
+    
+    // Custom query form handler
+    document.getElementById('customQueryForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const query = document.getElementById('customQuery').value.trim();
+        if (!query) {
+            alert('Please enter a topic to search.');
+            return;
+        }
+        
+        showProgress();
+        setButtonLoading('searchBtn', true);
+        
+        try {
+            const response = await fetch('/api/custom-resource-request', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query, generate_pdf: true })
+            });
+            const data = await response.json();
+            
+            if (!response.ok) throw new Error(data.error || 'Failed to find resources');
+            
+            currentGeneratedData = data.data;
+            currentPdfUrl = data.download_url;
+            currentQuery = query;
+            
+            displayResults(data.data, data.download_url);
+        } catch (err) {
+            showError(err.message);
+        } finally {
+            hideProgress();
+            setButtonLoading('searchBtn', false);
+        }
+    });
+    
+    function setButtonLoading(btnId, loading) {
+        const btn = document.getElementById(btnId);
+        const text = document.getElementById(btnId + 'Text');
+        const spinner = document.getElementById(btnId + 'Spinner');
+        
+        btn.disabled = loading;
+        if (loading) {
+            text.style.opacity = '0.5';
+            spinner.classList.remove('hidden');
+        } else {
+            text.style.opacity = '1';
+            spinner.classList.add('hidden');
+        }
+    }
+    
+    function showProgress() {
+        document.getElementById('progressArea').classList.remove('hidden');
+        document.getElementById('errorArea').classList.add('hidden');
+        document.getElementById('resultsArea').classList.add('hidden');
+    }
+    
+    function hideProgress() {
+        document.getElementById('progressArea').classList.add('hidden');
+    }
+    
+    function showError(message) {
+        document.getElementById('errorText').textContent = message;
+        document.getElementById('errorArea').classList.remove('hidden');
+    }
+    
+    function displayResults(data, pdfUrl) {
+        if (!data) return;
+        
+        const container = document.getElementById('resourceResults');
+        document.getElementById('downloadPdfBtn').href = pdfUrl || '#';
+        document.getElementById('downloadPdfBtn').style.display = pdfUrl ? 'inline-flex' : 'none';
+        
+        let html = `
+            <div class="resource-result-card">
+                <div class="resource-result-header">
+                    <div>
+                        <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 0.5rem;">${data.course_name || 'Study Guide'}</h3>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">${data.summary || ''}</p>
+                    </div>
+                </div>
+        `;
+        
+        if (data.modules && data.modules.length > 0) {
+            data.modules.forEach((module, idx) => {
+                html += `
+                    <div class="module-section">
+                        <div class="module-title">
+                            <span style="color: var(--accent-indigo);">📚</span>
+                            ${module.title || `Module ${idx + 1}`}
+                        </div>
+                        <div class="module-description">${module.description || ''}</div>
+                        
+                        <div class="resources-list">
+                `;
+                
+                if (module.resources && module.resources.length > 0) {
+                    module.resources.forEach(res => {
+                        const typeIcon = {'Video': '🎬', 'Book': '📕', 'Article': '📝', 'Course': '🎓'}[res.type] || '📄';
+                        const typeBadge = {'Video': 'badge-video', 'Book': 'badge-book', 'Article': 'badge-article', 'Course': 'badge-course'}[res.type] || '';
+                        const meta = res.author || res.channel || res.platform || res.source || '';
+                        const thumbnail = res.thumbnail || '';
+                        
+                        html += `
+                            <a href="${res.url || '#'}" target="_blank" class="resource-item">
+                                ${thumbnail && !thumbnail.includes('emoji') ? 
+                                    `<img src="${thumbnail}" class="resource-thumbnail" onerror="this.outerHTML='<div class=\\'resource-thumbnail placeholder\\'>${typeIcon}</div>'">` :
+                                    `<div class="resource-thumbnail placeholder">${typeIcon}</div>`
+                                }
+                                <div class="resource-item-info">
+                                    <div class="resource-item-title">${res.title || 'Resource'}</div>
+                                    <div class="resource-item-meta">
+                                        <span class="resource-type-badge ${typeBadge}">${res.type || 'Resource'}</span>
+                                        ${meta ? `<span style="margin-left: 0.5rem;">by ${meta}</span>` : ''}
+                                    </div>
+                                </div>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0; color: var(--text-tertiary);">
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                                    <polyline points="15 3 21 3 21 9"/>
+                                    <line x1="10" y1="14" x2="21" y2="3"/>
+                                </svg>
+                            </a>
+                        `;
+                    });
+                }
+                
+                if (module.practice_questions && module.practice_questions.length > 0) {
+                    html += `
+                        <div class="practice-questions">
+                            <h5>💡 Practice Questions</h5>
+                            <ol>
+                                ${module.practice_questions.map(q => `<li>${q}</li>`).join('')}
+                            </ol>
+                        </div>
+                    `;
+                }
+                
+                html += `
+                        </div>
+                    </div>
+                `;
+            });
+        }
+        
+        html += `</div>`;
+        container.innerHTML = html;
+        document.getElementById('resultsArea').classList.remove('hidden');
+    }
+    
+    // Save functionality
+    function openSaveModal() {
+        if (!currentGeneratedData) {
+            alert('No resources to save. Generate resources first.');
+            return;
+        }
+        document.getElementById('saveTitle').value = currentGeneratedData.course_name || currentQuery || 'Study Guide';
+        document.getElementById('saveDescription').value = currentGeneratedData.summary || '';
+        document.getElementById('saveModal').classList.remove('hidden');
+    }
+    
+    function closeSaveModal() {
+        document.getElementById('saveModal').classList.add('hidden');
+    }
+    
+    async function saveResource() {
+        const title = document.getElementById('saveTitle').value.trim();
+        if (!title) {
+            alert('Please enter a title.');
+            return;
+        }
+        
+        const courseSelect = document.getElementById('saveCourse');
+        const courseId = courseSelect.value;
+        const courseName = courseSelect.options[courseSelect.selectedIndex].dataset.name || '';
+        
+        try {
+            const response = await fetch('/api/save-resource', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    course_id: courseId || null,
+                    course_name: courseName,
+                    title: title,
+                    resource_type: 'study_guide',
+                    description: document.getElementById('saveDescription').value,
+                    thumbnail_url: currentGeneratedData?.thumbnail || '',
+                    modules: currentGeneratedData?.modules || [],
+                    pdf_path: currentPdfUrl || '',
+                    query: currentQuery || ''
+                })
+            });
+            
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Failed to save');
+            
+            closeSaveModal();
+            alert('Resource saved successfully!');
+        } catch (err) {
+            alert('Error: ' + err.message);
+        }
+    }
+    
+    // Load saved resources
+    async function loadSavedResources() {
+        const courseId = document.getElementById('savedCourseFilter').value;
+        const grid = document.getElementById('savedResourcesGrid');
+        const noResults = document.getElementById('noSavedResources');
+        
+        try {
+            const url = courseId ? `/api/get-saved-resources?course_id=${courseId}` : '/api/get-saved-resources';
+            const response = await fetch(url);
+            const data = await response.json();
+            
+            if (!response.ok) throw new Error(data.error);
+            
+            if (!data.resources || data.resources.length === 0) {
+                grid.innerHTML = '';
+                noResults.classList.remove('hidden');
+                return;
+            }
+            
+            noResults.classList.add('hidden');
+            
+            grid.innerHTML = data.resources.map(res => `
+                <div class="saved-resource-card" onclick="viewResource(${res.id})" style="cursor: pointer;">
+                    <div style="width: 60px; height: 60px; background: var(--accent-indigo-dim); border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0;">
+                        📚
+                    </div>
+                    <div style="flex: 1; min-width: 0;">
+                        <h4 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${res.title}</h4>
+                        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${res.description || 'No description'}</p>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            ${res.course_name ? `<span class="badge badge-info">${res.course_name}</span>` : ''}
+                            <span style="font-size: 0.75rem; color: var(--text-tertiary);">${new Date(res.created_at).toLocaleDateString()}</span>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+            
+        } catch (err) {
+            console.error('Error loading resources:', err);
+            grid.innerHTML = `<p style="color: var(--text-secondary); grid-column: 1/-1;">Error loading resources</p>`;
+        }
+    }
+    
+    // View resource details
+    async function viewResource(id) {
+        currentViewResourceId = id;
+        
+        try {
+            const response = await fetch(`/api/get-resource/${id}`);
+            const data = await response.json();
+            
+            if (!response.ok) throw new Error(data.error);
+            
+            const res = data.resource;
+            document.getElementById('viewModalTitle').textContent = res.title;
+            
+            // Set PDF link
+            const pdfBtn = document.getElementById('viewModalPdf');
+            if (res.pdf_path) {
+                pdfBtn.href = res.pdf_path;
+                pdfBtn.style.display = 'inline-flex';
+            } else {
+                pdfBtn.style.display = 'none';
+            }
+            
+            // Build content
+            let html = `
+                <p style="color: var(--text-secondary); margin-bottom: 1rem;">${res.description || ''}</p>
+            `;
+            
+            if (res.modules && res.modules.length > 0) {
+                res.modules.forEach((module, idx) => {
+                    html += `
+                        <div style="margin-bottom: 1.5rem; padding: 1rem; background: var(--bg-secondary); border-radius: var(--radius-md);">
+                            <h4 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.5rem;">${module.title || `Module ${idx + 1}`}</h4>
+                            <p style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 0.75rem;">${module.description || ''}</p>
+                    `;
+                    
+                    if (module.resources && module.resources.length > 0) {
+                        module.resources.forEach(r => {
+                            const typeIcon = {'Video': '🎬', 'Book': '📕', 'Article': '📝', 'Course': '🎓'}[r.type] || '📄';
+                            html += `
+                                <a href="${r.url || '#'}" target="_blank" style="display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 0.5rem; text-decoration: none; color: inherit;">
+                                    <span>${typeIcon}</span>
+                                    <span style="flex: 1; font-size: 0.875rem;">${r.title}</span>
+                                </a>
+                            `;
+                        });
+                    }
+                    
+                    html += `</div>`;
+                });
+            }
+            
+            document.getElementById('viewModalBody').innerHTML = html;
+            document.getElementById('viewModal').classList.remove('hidden');
+            
+        } catch (err) {
+            alert('Error: ' + err.message);
+        }
+    }
+    
+    function closeViewModal() {
+        document.getElementById('viewModal').classList.add('hidden');
+        currentViewResourceId = null;
+    }
+    
+    async function deleteCurrentResource() {
+        if (!currentViewResourceId) return;
+        
+        if (!confirm('Are you sure you want to delete this resource?')) return;
+        
+        try {
+            const response = await fetch(`/api/delete-resource/${currentViewResourceId}`, {
+                method: 'DELETE'
+            });
+            const data = await response.json();
+            
+            if (!response.ok) throw new Error(data.error);
+            
+            closeViewModal();
+            loadSavedResources();
+        } catch (err) {
+            alert('Error: ' + err.message);
+        }
+    }
+    
+    // Close modals on overlay click
+    document.querySelectorAll('.modal-overlay').forEach(modal => {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modal.classList.add('hidden');
+            }
+        });
+    });
+</script>
+{% endblock %}

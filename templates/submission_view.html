@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+
+{% block title %}{{ submission.student.name }} — Submission Review{% endblock %}
+
+{% block breadcrumb %}
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
+<span class="separator">›</span>
+<a href="{{ url_for('course_view', course_id=course.id) }}">{{ course.name }}</a>
+<span class="separator">›</span>
+<a href="{{ url_for('assignment_view', course_id=course.id, assignment_id=assignment.id) }}">{{ assignment.title }}</a>
+<span class="separator">›</span>
+<span style="color: var(--text-primary); font-weight: 500;">{{ submission.student.name }}</span>
+{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div class="page-header-text" style="display: flex; align-items: center; gap: 1rem;">
+        <img src="{{ submission.student.avatar }}" alt="{{ submission.student.name }}"
+            style="width:52px;height:52px;border-radius:var(--radius-full);">
+        <div>
+            <h2>{{ submission.student.name }}</h2>
+            <p>{{ assignment.title }} &bull; Submitted {{ submission.submitted_at }}</p>
+        </div>
+    </div>
+    <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Download
+        </button>
+        <button class="btn btn-primary" id="save-grade-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+            </svg>
+            Save Grade
+        </button>
+    </div>
+</div>
+
+<div class="grid-sidebar">
+    <!-- Left: Main Content -->
+    <div>
+        <!-- Status Bar -->
+        <div style="display: flex; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
+            {% if submission.status == 'graded' %}
+            <span class="badge badge-success" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">✓ Graded</span>
+            {% elif submission.status == 'pending' %}
+            <span class="badge badge-warning" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">Pending
+                Review</span>
+            {% elif submission.status == 'flagged' %}
+            <span class="badge badge-danger" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">⚠ Plagiarism
+                Flagged</span>
+            {% elif submission.status == 'ai_flagged' %}
+            <span class="badge badge-violet" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">🤖 AI Content
+                Detected</span>
+            {% endif %}
+            {% if submission.file_type == 'pdf' %}
+            <span class="badge badge-info" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">PDF</span>
+            {% elif submission.file_type == 'doc' %}
+            <span class="badge badge-violet" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">Document</span>
+            {% elif submission.file_type == 'handwritten' %}
+            <span class="badge badge-warning" style="font-size: 0.82rem; padding: 0.35rem 0.85rem;">✍ Handwritten</span>
+            {% endif %}
+        </div>
+
+        <!-- Scores Grid -->
+        <div class="detail-grid">
+            <div class="detail-item">
+                <div class="detail-label">AI Suggested Grade</div>
+                <div
+                    class="detail-value {% if submission.ai_grade and submission.ai_grade >= 80 %}good{% elif submission.ai_grade and submission.ai_grade >= 60 %}warning{% elif submission.ai_grade %}danger{% else %}{% endif %}">
+                    {{ submission.ai_grade if submission.ai_grade is not none else '—' }}{{ '/100' if
+                    submission.ai_grade is not none else '' }}
+                </div>
+            </div>
+            <div class="detail-item">
+                <div class="detail-label">Teacher Grade</div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div class="grade-input-group">
+                        <input type="number" class="grade-input" id="grade-value"
+                            value="{{ submission.grade if submission.grade else submission.ai_grade }}" min="0"
+                            max="100">
+                        <span class="grade-max">/ 100</span>
+                    </div>
+                </div>
+            </div>
+            <div class="detail-item">
+                <div class="detail-label">Plagiarism Score</div>
+                <div
+                    class="detail-value {% if submission.plagiarism_score >= 60 %}danger{% elif submission.plagiarism_score >= 30 %}warning{% else %}good{% endif %}">
+                    {{ submission.plagiarism_score }}%
+                </div>
+                <div class="progress-bar" style="margin-top: 0.5rem;">
+                    <div class="progress-fill {% if submission.plagiarism_score >= 60 %}rose{% elif submission.plagiarism_score >= 30 %}amber{% else %}emerald{% endif %}"
+                        style="width: {{ submission.plagiarism_score }}%;"></div>
+                </div>
+            </div>
+            <div class="detail-item">
+                <div class="detail-label">AI Written Probability</div>
+                <div
+                    class="detail-value {% if submission.ai_written_score >= 50 %}danger{% elif submission.ai_written_score >= 20 %}warning{% else %}good{% endif %}">
+                    {{ submission.ai_written_score }}%
+                </div>
+                <div class="progress-bar" style="margin-top: 0.5rem;">
+                    <div class="progress-fill {% if submission.ai_written_score >= 50 %}rose{% elif submission.ai_written_score >= 20 %}amber{% else %}emerald{% endif %}"
+                        style="width: {{ submission.ai_written_score }}%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Feedback -->
+        <div class="feedback-box">
+            <h4>🤖 AI Feedback</h4>
+            <p>{{ submission.feedback }}</p>
+        </div>
+
+        <!-- Teacher Notes -->
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <div class="card-header">
+                <h3>📝 Teacher Notes</h3>
+            </div>
+            <div class="card-body">
+                <textarea
+                    style="width: 100%; min-height: 120px; background: var(--bg-input); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 0.85rem 1rem; color: var(--text-primary); font-size: 0.9rem; resize: vertical; font-family: var(--font-sans);"
+                    placeholder="Add your feedback or notes for this student..."></textarea>
+            </div>
+        </div>
+
+        {% if submission.similar_to %}
+        <!-- Plagiarism Match -->
+        <div class="card">
+            <div class="card-header">
+                <h3>🔍 Similarity Match Detected</h3>
+                <span class="badge badge-danger">{{ submission.plagiarism_score }}% similar</span>
+            </div>
+            <div class="card-body">
+                <div class="similarity-pair" style="margin-bottom: 0;">
+                    <div class="similarity-score">{{ submission.plagiarism_score }}%</div>
+                    <div class="similarity-students">
+                        <div style="font-weight: 600;">{{ submission.student.name }}</div>
+                        <span class="vs">matches with</span>
+                        <div style="font-weight: 600;">{{ submission.similar_to }}</div>
+                    </div>
+                </div>
+                <div
+                    style="margin-top: 1rem; padding: 1rem; background: var(--bg-card); border-radius: var(--radius-md); border: 1px dashed var(--accent-rose-dim);">
+                    <p style="font-size: 0.85rem; color: var(--text-secondary);">
+                        <strong style="color: var(--accent-rose);">Matched Sections:</strong>
+                        The AI found significant overlap in problem solutions Q2, Q3, and Q5. Both submissions use
+                        nearly identical variable naming, step ordering, and arrive at errors in the same places. This
+                        is flagged for manual review.
+                    </p>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Right: Sidebar -->
+    <div>
+        <!-- Student Info Card -->
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <div class="card-header">
+                <h3>Student Profile</h3>
+            </div>
+            <div class="card-body" style="text-align: center;">
+                <img src="{{ submission.student.avatar }}" alt="{{ submission.student.name }}"
+                    style="width:64px;height:64px;border-radius:var(--radius-full);margin: 0 auto 0.75rem;">
+                <h4 style="font-weight: 600; margin-bottom: 0.15rem;">{{ submission.student.name }}</h4>
+                <p style="font-size: 0.82rem; color: var(--text-tertiary); margin-bottom: 1rem;">{{
+                    submission.student.email }}</p>
+                <div style="display: flex; justify-content: center; gap: 1.5rem;">
+                    <div style="text-align: center;">
+                        <div style="font-size: 1.25rem; font-weight: 700; color: var(--accent-indigo);">{{
+                            submission.student.avg_grade }}%</div>
+                        <div style="font-size: 0.72rem; color: var(--text-tertiary);">Avg Grade</div>
+                    </div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 1.25rem; font-weight: 700;">{{ submission.student.submissions }}</div>
+                        <div style="font-size: 0.72rem; color: var(--text-tertiary);">Submitted</div>
+                    </div>
+                    <div style="text-align: center;">
+                        {% if submission.student.trend == 'up' %}
+                        <div style="font-size: 1.25rem; font-weight: 700; color: var(--accent-emerald);">↑</div>
+                        <div style="font-size: 0.72rem; color: var(--text-tertiary);">Trend</div>
+                        {% elif submission.student.trend == 'down' %}
+                        <div style="font-size: 1.25rem; font-weight: 700; color: var(--accent-rose);">↓</div>
+                        <div style="font-size: 0.72rem; color: var(--text-tertiary);">Trend</div>
+                        {% else %}
+                        <div style="font-size: 1.25rem; font-weight: 700;">→</div>
+                        <div style="font-size: 0.72rem; color: var(--text-tertiary);">Trend</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <div class="card-header">
+                <h3>Quick Actions</h3>
+            </div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 0.5rem;">
+                <button class="btn btn-secondary" style="width: 100%; justify-content: flex-start;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="1 4 1 10 7 10" />
+                        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                    </svg>
+                    Re-analyze with AI
+                </button>
+                <button class="btn btn-secondary" style="width: 100%; justify-content: flex-start;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.3-4.3" />
+                    </svg>
+                    Deep Plagiarism Check
+                </button>
+                <button class="btn btn-secondary" style="width: 100%; justify-content: flex-start;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                        <polyline points="22,6 12,13 2,6" />
+                    </svg>
+                    Email Student
+                </button>
+                <button class="btn btn-secondary" style="width: 100%; justify-content: flex-start;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                    </svg>
+                    Suggest Resources
+                </button>
+            </div>
+        </div>
+
+        <!-- Suggested Resources -->
+        <div class="card">
+            <div class="card-header">
+                <h3>📚 For This Student</h3>
+            </div>
+            <div class="card-body">
+                {% for res in resources[:3] %}
+                <a href="{{ res.url }}" target="_blank" class="resource-card"
+                    style="padding: 0.75rem; margin-bottom: 0.5rem;">
+                    <div class="resource-type-icon {{ res.type }}" style="width:30px;height:30px;font-size:0.85rem;">
+                        {% if res.type == 'course' %}📖{% elif res.type == 'video' %}🎬{% elif res.type == 'notes'
+                        %}📝{% elif res.type == 'book' %}📕{% endif %}
+                    </div>
+                    <div class="resource-info" style="flex:1;">
+                        <h4 style="font-size: 0.82rem;">{{ res.title }}</h4>
+                        <div class="resource-meta" style="font-size: 0.72rem;">{{ res.source }}</div>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.getElementById('save-grade-btn').addEventListener('click', function () {
+        const grade = document.getElementById('grade-value').value;
+        fetch('/api/grade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                submission_id: '{{ submission.id }}',
+                grade: grade
+            })
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('Grade saved successfully!', 'success');
+                }
+            });
+    });
+</script>
+{% endblock %}

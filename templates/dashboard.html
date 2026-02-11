@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — AI Classroom{% endblock %}
+
+{% block breadcrumb %}
+<span style="color: var(--text-primary); font-weight: 600;">Dashboard</span>
+{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div class="page-header-text">
+        <h2>Welcome back, {{ user.name.split(' ')[0] }} 👋</h2>
+        <p>Here's what's happening across your courses today.</p>
+    </div>
+    <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-primary" id="sync-btn" onclick="syncClassroom()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" id="sync-icon">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+            </svg>
+            <span id="sync-text">Sync Classroom</span>
+        </button>
+    </div>
+</div>
+
+<!-- Stats Row -->
+<div class="stats-grid stagger">
+    <div class="stat-card">
+        <div class="stat-icon indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Total Students</h4>
+            <div class="stat-value">{{ stats.total_students }}</div>
+            <div class="stat-change" style="color: var(--text-tertiary);">
+                Across {{ stats.total_courses }} course{% if stats.total_courses != 1 %}s{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon amber">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Pending Reviews</h4>
+            <div class="stat-value">{{ stats.pending_submissions }}</div>
+            <div class="stat-change {% if stats.pending_submissions > 0 %}negative{% endif %}">
+                {% if stats.pending_submissions > 0 %}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="6 9 12 15 18 9" />
+                </svg>
+                Needs attention
+                {% else %}
+                All caught up!
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>AI Graded</h4>
+            <div class="stat-value">{{ stats.ai_graded }}</div>
+            <div class="stat-change positive">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="18 15 12 9 6 15" />
+                </svg>
+                Auto-graded
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon rose">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Total Assignments</h4>
+            <div class="stat-value">{{ stats.total_assignments }}</div>
+            <div class="stat-change" style="color: var(--text-tertiary);">
+                All courses
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Courses Section -->
+<div style="margin-bottom: 2rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.15rem; font-weight: 600;">Your Courses</h3>
+        <button class="btn btn-ghost btn-sm">View All →</button>
+    </div>
+    <div class="course-grid stagger">
+        {% for course in courses %}
+        <a href="{{ url_for('course_view', course_id=course.id) }}" class="course-card">
+            <div class="course-card-accent" style="background: {{ course.color }};"></div>
+            <div class="course-card-header">
+                <div class="course-icon" style="background: {{ course.color }}20; color: {{ course.color }};">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                    </svg>
+                </div>
+                <div>
+                    <h3>{{ course.name }}</h3>
+                    <div class="section">{{ course.section }}</div>
+                </div>
+            </div>
+            <div class="course-meta">
+                <span class="course-meta-item">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                    </svg>
+                    {{ course.students }}
+                </span>
+                <span class="course-meta-item">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    {{ course.assignments }}
+                </span>
+                {% if course.pending_reviews > 0 %}
+                <span class="course-pending">{{ course.pending_reviews }} pending</span>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Two Column: Recent Submissions + Top Students -->
+<div class="grid-2">
+    <!-- Recent Submissions -->
+    <div class="card animate-fade-in">
+        <div class="card-header">
+            <h3>Recent Submissions</h3>
+            <button class="btn btn-ghost btn-sm">View All</button>
+        </div>
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Assignment</th>
+                        <th>AI Grade</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sub in recent_submissions %}
+                    <tr>
+                        <td>
+                            <div class="student-cell">
+                                <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar">
+                                <div>
+                                    <div class="student-name">{{ sub.student.name }}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td style="color: var(--text-secondary); font-size: 0.85rem;">{{ sub.assignment }}</td>
+                        <td>
+                            {% if sub.ai_grade is not none %}
+                            <span
+                                style="font-weight: 600; color: {% if sub.ai_grade >= 80 %}var(--accent-emerald){% elif sub.ai_grade >= 60 %}var(--accent-amber){% else %}var(--accent-rose){% endif %};">
+                                {{ sub.ai_grade }}%
+                            </span>
+                            {% else %}
+                            <span style="color: var(--text-tertiary);">—</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if sub.status == 'graded' %}
+                            <span class="badge badge-success">Graded</span>
+                            {% elif sub.status == 'pending' %}
+                            <span class="badge badge-warning">Pending</span>
+                            {% elif sub.status == 'flagged' %}
+                            <span class="badge badge-danger">⚠ Flagged</span>
+                            {% elif sub.status == 'ai_flagged' %}
+                            <span class="badge badge-violet">🤖 AI Detected</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Top Students -->
+    <div class="card animate-fade-in">
+        <div class="card-header">
+            <h3>🏆 Top Performers</h3>
+            <span class="badge badge-info">Across all courses</span>
+        </div>
+        <div class="card-body">
+            {% for student in students|sort(attribute='avg_grade', reverse=True) %}
+            {% if loop.index <= 5 %} <div class="leaderboard-item">
+                <div
+                    class="leaderboard-rank {% if loop.index == 1 %}gold{% elif loop.index == 2 %}silver{% elif loop.index == 3 %}bronze{% else %}default{% endif %}">
+                    {{ loop.index }}
+                </div>
+                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar"
+                    style="width:32px;height:32px;">
+                <div class="leaderboard-info">
+                    <div class="leaderboard-name">{{ student.name }}</div>
+                </div>
+                <div class="leaderboard-bar-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill {% if student.avg_grade >= 80 %}emerald{% elif student.avg_grade >= 60 %}amber{% else %}rose{% endif %}"
+                            style="width: {{ student.avg_grade }}%;"></div>
+                    </div>
+                </div>
+                <div class="leaderboard-score">{{ student.avg_grade }}%</div>
+        </div>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>
+</div>
+
+<style>
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+    .spinning {
+        animation: spin 1s linear infinite;
+    }
+</style>
+
+<script>
+async function syncClassroom() {
+    const btn = document.getElementById('sync-btn');
+    const icon = document.getElementById('sync-icon');
+    const text = document.getElementById('sync-text');
+    
+    // Disable button and show loading state
+    btn.disabled = true;
+    icon.classList.add('spinning');
+    text.textContent = 'Syncing...';
+    
+    try {
+        const response = await fetch('/api/sync-classroom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showToast('Classroom data synced successfully!', 'success');
+            // Reload the page to show fresh data
+            setTimeout(() => {
+                window.location.reload();
+            }, 500);
+        } else {
+            showToast(data.error || 'Sync failed', 'error');
+            btn.disabled = false;
+            icon.classList.remove('spinning');
+            text.textContent = 'Sync Classroom';
+        }
+    } catch (e) {
+        showToast('Network error during sync', 'error');
+        btn.disabled = false;
+        icon.classList.remove('spinning');
+        text.textContent = 'Sync Classroom';
+    }
+}
+</script>
+{% endblock %}

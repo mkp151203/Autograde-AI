@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+
+{% block title %}{{ course.name }} — AI Classroom{% endblock %}
+
+{% block breadcrumb %}
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
+<span class="separator">›</span>
+<span style="color: var(--text-primary); font-weight: 500;">{{ course.name }}</span>
+{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div class="page-header-text">
+        <h2 style="display: flex; align-items: center; gap: 0.75rem;">
+            <span style="width:12px;height:12px;border-radius:50%;background:{{ course.color }};"></span>
+            {{ course.name }}
+        </h2>
+        <p>{{ course.section }} &bull; {{ course.students }} students &bull; {{ course.assignments }} assignments</p>
+    </div>
+    <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+            Refresh Data
+        </button>
+    </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-grid stagger">
+    <div class="stat-card">
+        <div class="stat-icon indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Students</h4>
+            <div class="stat-value">{{ course.students }}</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon cyan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Assignments</h4>
+            <div class="stat-value">{{ assignments|length }}</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Avg Grade</h4>
+            <div class="stat-value">{% if avg_grade > 0 %}{{ avg_grade }}%{% else %}N/A{% endif %}</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon rose">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Need Focus</h4>
+            <div class="stat-value">{{ focus_students|length }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs">
+    <button class="tab active" data-tab="assignments-tab">Assignments</button>
+    <button class="tab" data-tab="leaderboard-tab">Leaderboard</button>
+    <button class="tab" data-tab="focus-tab">Need Focus</button>
+    <button class="tab" data-tab="roster-tab">All Students</button>
+</div>
+
+<!-- Tab: Assignments -->
+<div class="tab-content active" id="assignments-tab">
+    <div class="card">
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Assignment</th>
+                        <th>Due Date</th>
+                        <th>Submissions</th>
+                        <th>Progress</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for a in assignments %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('assignment_view', course_id=course.id, assignment_id=a.id) }}"
+                                style="font-weight: 500; color: var(--text-primary);" class="hover-underline">
+                                {{ a.title }}
+                            </a>
+                        </td>
+                        <td style="color: var(--text-secondary); font-size: 0.85rem;">{{ a.due }}</td>
+                        <td>
+                            <span style="font-weight: 600;">{{ a.submissions_count }}</span>
+                            <span style="color: var(--text-tertiary);">/ {{ a.total_students }}</span>
+                        </td>
+                        <td style="min-width: 120px;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <div class="progress-bar" style="flex:1;">
+                                    <div class="progress-fill {% if a.graded == a.total_students %}emerald{% elif a.graded > 0 %}amber{% else %}indigo{% endif %}"
+                                        style="width: {{ (a.graded / a.total_students * 100)|int if a.total_students else 0 }}%;">
+                                    </div>
+                                </div>
+                                <span style="font-size: 0.78rem; color: var(--text-tertiary); min-width: 32px;">{{
+                                    (a.graded / a.total_students * 100)|int if a.total_students else 0 }}%</span>
+                            </div>
+                        </td>
+                        <td>
+                            {% if a.type == 'pdf' %}
+                            <span class="badge badge-info">PDF</span>
+                            {% elif a.type == 'doc' %}
+                            <span class="badge badge-violet">Doc</span>
+                            {% elif a.type == 'handwritten' %}
+                            <span class="badge badge-warning">Handwritten</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if a.status == 'completed' %}
+                            <span class="badge badge-success">Completed</span>
+                            {% else %}
+                            <span class="badge badge-warning">Active</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('assignment_view', course_id=course.id, assignment_id=a.id) }}"
+                                class="btn btn-ghost btn-sm">
+                                Review →
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Tab: Leaderboard -->
+<div class="tab-content" id="leaderboard-tab">
+    <div class="card">
+        <div class="card-header">
+            <h3>🏆 Student Rankings</h3>
+            <span class="badge badge-neutral">By Average Grade</span>
+        </div>
+        <div class="card-body">
+            {% for student in leaderboard %}
+            <div class="leaderboard-item">
+                <div
+                    class="leaderboard-rank {% if loop.index == 1 %}gold{% elif loop.index == 2 %}silver{% elif loop.index == 3 %}bronze{% else %}default{% endif %}">
+                    {{ loop.index }}
+                </div>
+                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar"
+                    style="width:36px;height:36px;">
+                <div class="leaderboard-info" style="flex:2;">
+                    <div class="leaderboard-name">{{ student.name }}</div>
+                    <div style="font-size: 0.78rem; color: var(--text-tertiary);">{{ student.email }}</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    {% if student.trend == 'up' %}
+                    <span class="badge badge-success">↑ Rising</span>
+                    {% elif student.trend == 'down' %}
+                    <span class="badge badge-danger">↓ Falling</span>
+                    {% else %}
+                    <span class="badge badge-neutral">→ Stable</span>
+                    {% endif %}
+                </div>
+                <div class="leaderboard-bar-container" style="max-width: 200px;">
+                    <div class="progress-bar" style="height: 8px;">
+                        <div class="progress-fill {% if student.avg_grade >= 80 %}emerald{% elif student.avg_grade >= 60 %}amber{% else %}rose{% endif %}"
+                            style="width: {{ student.avg_grade }}%;"></div>
+                    </div>
+                </div>
+                <div class="leaderboard-score" style="min-width: 50px; text-align: right;">{{ student.avg_grade }}%
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<!-- Tab: Focus Students -->
+<div class="tab-content" id="focus-tab">
+    <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-rose)" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+        <div>
+            <h3 style="font-size: 1.05rem; font-weight: 600;">Students Needing Attention</h3>
+            <p style="font-size: 0.82rem; color: var(--text-secondary);">Students scoring below 70% average who may need
+                extra support.</p>
+        </div>
+    </div>
+
+    {% if focus_students|length > 0 %}
+    {% for student in focus_students %}
+    <div class="focus-card">
+        <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar">
+        <div class="focus-info">
+            <div style="font-weight: 500;">{{ student.name }}</div>
+            <div class="focus-reason">Average: {{ student.avg_grade }}% — {{ student.submissions }}/{{
+                assignments|length }} submitted</div>
+        </div>
+        <span class="badge badge-danger">{{ student.avg_grade }}%</span>
+        <button class="btn btn-secondary btn-sm">Suggest Resources</button>
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+            <polyline points="22 4 12 14.01 9 11.01" />
+        </svg>
+        <h3>All students are on track!</h3>
+        <p>No students below the 70% threshold.</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Tab: Roster -->
+<div class="tab-content" id="roster-tab">
+    <div class="card">
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Email</th>
+                        <th>Avg Grade</th>
+                        <th>Submissions</th>
+                        <th>Trend</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for student in students %}
+                    <tr>
+                        <td>
+                            <div class="student-cell">
+                                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar">
+                                <div class="student-name">{{ student.name }}</div>
+                            </div>
+                        </td>
+                        <td style="font-size: 0.85rem; color: var(--text-secondary);">{{ student.email }}</td>
+                        <td>
+                            <span
+                                style="font-weight: 600; color: {% if student.avg_grade >= 80 %}var(--accent-emerald){% elif student.avg_grade >= 60 %}var(--accent-amber){% else %}var(--accent-rose){% endif %};">
+                                {{ student.avg_grade }}%
+                            </span>
+                        </td>
+                        <td style="color: var(--text-secondary);">{{ student.submissions }}</td>
+                        <td>
+                            {% if student.trend == 'up' %}
+                            <span class="badge badge-success">↑ Rising</span>
+                            {% elif student.trend == 'down' %}
+                            <span class="badge badge-danger">↓ Falling</span>
+                            {% else %}
+                            <span class="badge badge-neutral">→ Stable</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

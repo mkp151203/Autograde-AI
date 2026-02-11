@@ -1,0 +1,1003 @@
+{% extends "base.html" %}
+
+{% block title %}{{ assignment.title }} — AI Classroom{% endblock %}
+
+{% block breadcrumb %}
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
+<span class="separator">›</span>
+<a href="{{ url_for('course_view', course_id=course.id) }}">{{ course.name }}</a>
+<span class="separator">›</span>
+<span style="color: var(--text-primary); font-weight: 500;">{{ assignment.title }}</span>
+{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div class="page-header-text">
+        <h2>{{ assignment.title }}</h2>
+        <p>Due {{ assignment.due|default('N/A') }} &bull; {{ assignment.submissions_count|default(0) }}/{{
+            assignment.total_students|default(0) }} submitted
+            &bull;
+            {% if assignment.type == 'pdf' %}
+            <span class="badge badge-info" style="vertical-align: middle;">PDF</span>
+            {% elif assignment.type == 'doc' %}
+            <span class="badge badge-violet" style="vertical-align: middle;">Doc</span>
+            {% elif assignment.type == 'handwritten' %}
+            <span class="badge badge-warning" style="vertical-align: middle;">Handwritten</span>
+            {% endif %}
+        </p>
+    </div>
+    <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-secondary" onclick="analyzeAll()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+            </svg>
+            Analyze All
+        </button>
+        <button class="btn btn-primary" onclick="openGradingModal()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+            AI Grade All
+        </button>
+    </div>
+</div>
+
+<!-- Answer Key Section -->
+<div class="card animate-fade-in" style="margin-bottom: 1.5rem; border: 2px dashed var(--border-color);">
+    <div class="card-header" style="border-bottom: none;">
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <div style="width: 40px; height: 40px; background: var(--accent-violet); border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="16" y1="13" x2="8" y2="13"/>
+                    <line x1="16" y1="17" x2="8" y2="17"/>
+                    <polyline points="10 9 9 9 8 9"/>
+                </svg>
+            </div>
+            <div>
+                <h3 style="margin: 0; font-size: 1rem;">Answer Key / Rubric</h3>
+                <p style="margin: 0; font-size: 0.82rem; color: var(--text-secondary);" id="answer-key-status">
+                    Upload an answer key to improve AI grading accuracy
+                </p>
+            </div>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+            <input type="file" id="answer-key-file" accept=".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg" style="display: none;" onchange="uploadAnswerKey()">
+            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('answer-key-file').click()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                Upload
+            </button>
+            <button class="btn btn-ghost btn-sm" id="delete-answer-key-btn" style="display: none;" onclick="deleteAnswerKey()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="3 6 5 6 21 6"/>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-grid stagger">
+    <div class="stat-card">
+        <div class="stat-icon emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Graded</h4>
+            <div class="stat-value">{{ assignment.graded }}/{{ assignment.total_students }}</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon rose">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Plagiarism Flags</h4>
+            <div class="stat-value">{{ flagged_submissions|selectattr("status", "equalto", "flagged")|list|length }}
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon violet">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>AI Content Flags</h4>
+            <div class="stat-value">{{ flagged_submissions|selectattr("status", "equalto", "ai_flagged")|list|length }}
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon cyan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 20V10" />
+                <path d="M12 20V4" />
+                <path d="M6 20v-6" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Avg AI Grade</h4>
+            <div class="stat-value">
+                {% set graded_subs = submissions|selectattr('ai_grade')|list %}
+                {% if graded_subs %}
+                {% set total = graded_subs|map(attribute='ai_grade')|sum %}
+                {{ (total / graded_subs|length)|int }}%
+                {% else %}
+                N/A
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs">
+    <button class="tab active" data-tab="submissions-tab">All Submissions</button>
+    <button class="tab" data-tab="flagged-tab">⚠ Flagged ({{ flagged_submissions|length }})</button>
+</div>
+
+<!-- Tab: Submissions -->
+<div class="tab-content active" id="submissions-tab">
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+        <select class="filter-select" id="status-filter">
+            <option value="all">All Status</option>
+            <option value="graded">Graded</option>
+            <option value="pending">Pending</option>
+            <option value="flagged">Flagged</option>
+            <option value="ai_flagged">AI Detected</option>
+        </select>
+        <select class="filter-select" id="sort-filter">
+            <option value="name">Sort by Name</option>
+            <option value="grade-high">Grade: High to Low</option>
+            <option value="grade-low">Grade: Low to High</option>
+            <option value="plagiarism">Plagiarism Score</option>
+        </select>
+    </div>
+
+    <div class="card">
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Submitted</th>
+                        <th>Type</th>
+                        <th>AI Grade</th>
+                        <th>Plagiarism</th>
+                        <th>AI Written</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="submissions-tbody">
+                    {% for sub in submissions %}
+                    <tr data-status="{{ sub.status }}">
+                        <td>
+                            <div class="student-cell">
+                                <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar">
+                                <div>
+                                    <div class="student-name">{{ sub.student.name }}</div>
+                                    <div class="student-email">{{ sub.student.email }}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td style="color: var(--text-secondary); font-size: 0.85rem;">{{ sub.submitted_at }}</td>
+                        <td>
+                            {% if sub.file_type == 'pdf' %}
+                            <span class="badge badge-info">PDF</span>
+                            {% elif sub.file_type == 'doc' %}
+                            <span class="badge badge-violet">Doc</span>
+                            {% elif sub.file_type == 'handwritten' %}
+                            <span class="badge badge-warning">✍ Hand</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span
+                                style="font-weight: 700; font-size: 1rem; color: {% if sub.ai_grade and sub.ai_grade >= 80 %}var(--accent-emerald){% elif sub.ai_grade and sub.ai_grade >= 60 %}var(--accent-amber){% elif sub.ai_grade %}var(--accent-rose){% else %}var(--text-tertiary){% endif %};">
+                                {{ sub.ai_grade if sub.ai_grade is not none else '—' }}
+                            </span>
+                        </td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <div class="progress-bar" style="width: 60px;">
+                                    <div class="progress-fill {% if sub.plagiarism_score >= 60 %}rose{% elif sub.plagiarism_score >= 30 %}amber{% else %}emerald{% endif %}"
+                                        style="width: {{ sub.plagiarism_score }}%;"></div>
+                                </div>
+                                <span
+                                    style="font-size: 0.8rem; font-weight: 500; {% if sub.plagiarism_score >= 60 %}color: var(--accent-rose);{% endif %}">{{
+                                    sub.plagiarism_score }}%</span>
+                            </div>
+                        </td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <div class="progress-bar" style="width: 60px;">
+                                    <div class="progress-fill {% if sub.ai_written_score >= 50 %}rose{% elif sub.ai_written_score >= 20 %}amber{% else %}emerald{% endif %}"
+                                        style="width: {{ sub.ai_written_score }}%;"></div>
+                                </div>
+                                <span
+                                    style="font-size: 0.8rem; font-weight: 500; {% if sub.ai_written_score >= 50 %}color: var(--accent-rose);{% endif %}">{{
+                                    sub.ai_written_score }}%</span>
+                            </div>
+                        </td>
+                        <td>
+                            {% if sub.status == 'graded' %}
+                            <span class="badge badge-success">✓ Graded</span>
+                            {% elif sub.status == 'pending' %}
+                            <span class="badge badge-warning">Pending</span>
+                            {% elif sub.status == 'flagged' %}
+                            <span class="badge badge-danger">⚠ Plagiarism</span>
+                            {% elif sub.status == 'ai_flagged' %}
+                            <span class="badge badge-violet">🤖 AI Text</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                                class="btn btn-ghost btn-sm">
+                                Review →
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Tab: Flagged -->
+<div class="tab-content" id="flagged-tab">
+    {% if flagged_submissions|length > 0 %}
+    <div class="grid-2">
+        <!-- Plagiarism Pairs -->
+        <div class="card">
+            <div class="card-header">
+                <h3>🔍 Plagiarism Matches</h3>
+                <span class="badge badge-danger">High Similarity</span>
+            </div>
+            <div class="card-body">
+                {% for sub in flagged_submissions %}
+                {% if sub.similar_to %}
+                <div class="similarity-pair">
+                    <div class="similarity-score">{{ sub.plagiarism_score }}%</div>
+                    <div class="similarity-students">
+                        <div style="font-weight: 500;">{{ sub.student.name }}</div>
+                        <span class="vs">matched with</span>
+                        <div style="font-weight: 500;">{{ sub.similar_to }}</div>
+                    </div>
+                    <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                        class="btn btn-secondary btn-sm">Compare</a>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- AI Content Flags -->
+        <div class="card">
+            <div class="card-header">
+                <h3>🤖 AI-Generated Content</h3>
+                <span class="badge badge-violet">Detected</span>
+            </div>
+            <div class="card-body">
+                {% for sub in flagged_submissions %}
+                {% if sub.status == 'ai_flagged' %}
+                <div class="focus-card" style="border-left-color: var(--accent-violet);">
+                    <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar"
+                        style="width:32px;height:32px;">
+                    <div class="focus-info">
+                        <div style="font-weight: 500;">{{ sub.student.name }}</div>
+                        <div class="focus-reason" style="color: var(--accent-violet);">AI confidence: {{
+                            sub.ai_written_score }}%</div>
+                    </div>
+                    <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                        class="btn btn-secondary btn-sm">Review</a>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+            <polyline points="22 4 12 14.01 9 11.01" />
+        </svg>
+        <h3>No flags raised</h3>
+        <p>All submissions look original. Great news!</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Hidden data for JavaScript -->
+<div id="page-data" 
+     data-course-id="{{ course.id }}" 
+     data-coursework-id="{{ assignment.id }}"
+     style="display: none;"></div>
+
+<!-- Grading Modal -->
+<div id="grading-modal" class="modal" style="display: none;">
+    <div class="modal-backdrop" onclick="closeGradingModal()"></div>
+    <div class="modal-content" style="max-width: 1000px; max-height: 90vh; overflow-y: auto;">
+        <div class="modal-header">
+            <h3 id="grading-modal-title">AI Grading</h3>
+            <button class="btn btn-ghost btn-sm" onclick="closeGradingModal()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+        
+        <!-- Grading Progress with Logs -->
+        <div id="grading-progress" style="padding: 2rem;">
+            <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                <div class="loader" style="width: 40px; height: 40px; border: 3px solid var(--border-color); border-top-color: var(--accent-primary); border-radius: 50%; animation: spin 1s linear infinite;"></div>
+                <div>
+                    <p style="font-weight: 600; margin: 0;">AI Grading in Progress</p>
+                    <p style="font-size: 0.85rem; color: var(--text-secondary); margin: 0;" id="progress-status">Initializing...</p>
+                </div>
+            </div>
+            
+            <!-- Progress Bar -->
+            <div style="margin-bottom: 1.5rem;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+                    <span style="font-size: 0.85rem; color: var(--text-secondary);">Progress</span>
+                    <span style="font-size: 0.85rem; font-weight: 600;" id="progress-percent">0%</span>
+                </div>
+                <div class="progress-bar" style="height: 8px;">
+                    <div class="progress-fill indigo" id="progress-bar-fill" style="width: 0%; transition: width 0.3s ease;"></div>
+                </div>
+            </div>
+            
+            <!-- Logs Panel -->
+            <div style="background: var(--bg-tertiary); border-radius: 8px; padding: 1rem; max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 0.8rem;" id="grading-logs">
+                <div class="log-entry" style="color: var(--accent-cyan);">[INFO] Starting AI grading process...</div>
+            </div>
+        </div>
+        
+        <!-- Grading Results -->
+        <div id="grading-results" style="display: none; padding: 1.5rem;">
+            <!-- Stats -->
+            <div class="stats-grid" style="margin-bottom: 1.5rem;">
+                <div class="stat-card" style="padding: 1rem;">
+                    <div class="stat-content">
+                        <h4>Average Grade</h4>
+                        <div class="stat-value" id="stats-avg">—</div>
+                    </div>
+                </div>
+                <div class="stat-card" style="padding: 1rem;">
+                    <div class="stat-content">
+                        <h4>Highest</h4>
+                        <div class="stat-value" id="stats-max">—</div>
+                    </div>
+                </div>
+                <div class="stat-card" style="padding: 1rem;">
+                    <div class="stat-content">
+                        <h4>Lowest</h4>
+                        <div class="stat-value" id="stats-min">—</div>
+                    </div>
+                </div>
+                <div class="stat-card" style="padding: 1rem;">
+                    <div class="stat-content">
+                        <h4>Flagged</h4>
+                        <div class="stat-value" id="stats-flagged">0</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Results Table with Editable Grades -->
+            <div class="table-container">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Student</th>
+                            <th>AI Grade</th>
+                            <th>Adjusted Grade</th>
+                            <th>Flags</th>
+                            <th>Feedback</th>
+                        </tr>
+                    </thead>
+                    <tbody id="grading-results-tbody">
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Action Buttons -->
+            <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+                <button class="btn btn-secondary" onclick="closeGradingModal()">Close</button>
+                <button class="btn btn-primary" onclick="saveAdjustedGrades()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+                        <polyline points="17 21 17 13 7 13 7 21"/>
+                        <polyline points="7 3 7 8 15 8"/>
+                    </svg>
+                    Save Adjusted Grades
+                </button>
+            </div>
+        </div>
+        
+        <!-- Error State -->
+        <div id="grading-error" style="display: none; padding: 2rem; text-align: center;">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent-rose)" stroke-width="2" style="margin-bottom: 1rem;">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="15" y1="9" x2="9" y2="15"/>
+                <line x1="9" y1="9" x2="15" y2="15"/>
+            </svg>
+            <p style="color: var(--accent-rose); font-weight: 500;" id="grading-error-message">An error occurred</p>
+            <button class="btn btn-secondary btn-sm" onclick="closeGradingModal()" style="margin-top: 1rem;">Close</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+    
+    .modal {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    
+    .modal-backdrop {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.6);
+        backdrop-filter: blur(4px);
+    }
+    
+    .modal-content {
+        position: relative;
+        background: var(--bg-card);
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+        width: 90%;
+    }
+    
+    .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1.25rem 1.5rem;
+        border-bottom: 1px solid var(--border-color);
+    }
+    
+    .modal-header h3 {
+        margin: 0;
+        font-size: 1.1rem;
+    }
+    
+    .grade-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+    
+    .grade-value {
+        font-weight: 700;
+        font-size: 1.1rem;
+    }
+    
+    .grade-bar {
+        width: 60px;
+        height: 6px;
+        background: var(--bg-tertiary);
+        border-radius: 3px;
+        overflow: hidden;
+    }
+    
+    .grade-bar-fill {
+        height: 100%;
+        border-radius: 3px;
+        transition: width 0.3s ease;
+    }
+    
+    .confidence-badge {
+        font-size: 0.75rem;
+        padding: 0.2rem 0.5rem;
+        border-radius: 4px;
+        font-weight: 500;
+    }
+    
+    .feedback-cell {
+        max-width: 250px;
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+    }
+    
+    .grade-input {
+        width: 60px;
+        padding: 0.4rem 0.5rem;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        font-weight: 600;
+        font-size: 0.9rem;
+        text-align: center;
+    }
+    
+    .grade-input:focus {
+        outline: none;
+        border-color: var(--accent-primary);
+        box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+    }
+    
+    .grade-input.modified {
+        border-color: var(--accent-amber);
+        background: rgba(245, 158, 11, 0.1);
+    }
+    
+    .log-entry {
+        padding: 0.25rem 0;
+        color: var(--text-secondary);
+    }
+    
+    .log-entry.success { color: var(--accent-emerald); }
+    .log-entry.warning { color: var(--accent-amber); }
+    .log-entry.error { color: var(--accent-rose); }
+    .log-entry.info { color: var(--accent-cyan); }
+    
+    .flag-badges {
+        display: flex;
+        gap: 0.25rem;
+        flex-wrap: wrap;
+    }
+    
+    .flag-badge {
+        font-size: 0.7rem;
+        padding: 0.2rem 0.4rem;
+        border-radius: 4px;
+        font-weight: 500;
+    }
+    
+    .flag-badge.plagiarism {
+        background: rgba(239, 68, 68, 0.15);
+        color: var(--accent-rose);
+    }
+    
+    .flag-badge.ai-content {
+        background: rgba(139, 92, 246, 0.15);
+        color: var(--accent-violet);
+    }
+</style>
+
+<script>
+// Page data
+const pageData = {
+    courseId: document.getElementById('page-data').dataset.courseId,
+    courseworkId: document.getElementById('page-data').dataset.courseworkId
+};
+
+// Grading results storage
+let gradingResults = [];
+let maxPoints = 100;
+
+// Check for existing answer key on page load
+document.addEventListener('DOMContentLoaded', () => {
+    checkAnswerKey();
+    checkExistingGrades();
+});
+
+// Logging helper
+function addLog(message, type = 'info') {
+    const logsContainer = document.getElementById('grading-logs');
+    const timestamp = new Date().toLocaleTimeString();
+    const entry = document.createElement('div');
+    entry.className = `log-entry ${type}`;
+    entry.textContent = `[${timestamp}] ${message}`;
+    logsContainer.appendChild(entry);
+    logsContainer.scrollTop = logsContainer.scrollHeight;
+}
+
+function updateProgress(percent, status) {
+    document.getElementById('progress-percent').textContent = percent + '%';
+    document.getElementById('progress-bar-fill').style.width = percent + '%';
+    if (status) {
+        document.getElementById('progress-status').textContent = status;
+    }
+}
+
+// Answer Key Functions
+async function checkAnswerKey() {
+    try {
+        const response = await fetch(`/api/get-answer-key/${pageData.courseId}/${pageData.courseworkId}`);
+        const data = await response.json();
+        
+        if (data.has_answer_key) {
+            document.getElementById('answer-key-status').textContent = 'Answer key uploaded ✓';
+            document.getElementById('answer-key-status').style.color = 'var(--accent-emerald)';
+            document.getElementById('delete-answer-key-btn').style.display = 'inline-flex';
+        }
+    } catch (e) {
+        console.error('Error checking answer key:', e);
+    }
+}
+
+async function uploadAnswerKey() {
+    const fileInput = document.getElementById('answer-key-file');
+    const file = fileInput.files[0];
+    
+    if (!file) return;
+    
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('course_id', pageData.courseId);
+    formData.append('coursework_id', pageData.courseworkId);
+    
+    showToast('Uploading answer key...', 'info');
+    
+    try {
+        const response = await fetch('/api/upload-answer-key', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showToast('Answer key uploaded successfully!', 'success');
+            document.getElementById('answer-key-status').textContent = 'Answer key uploaded ✓';
+            document.getElementById('answer-key-status').style.color = 'var(--accent-emerald)';
+            document.getElementById('delete-answer-key-btn').style.display = 'inline-flex';
+        } else {
+            showToast(data.error || 'Failed to upload answer key', 'error');
+        }
+    } catch (e) {
+        showToast('Error uploading answer key', 'error');
+        console.error(e);
+    }
+    
+    fileInput.value = '';
+}
+
+async function deleteAnswerKey() {
+    if (!confirm('Are you sure you want to delete the answer key?')) return;
+    
+    try {
+        const response = await fetch('/api/delete-answer-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                course_id: pageData.courseId,
+                coursework_id: pageData.courseworkId
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showToast('Answer key deleted', 'success');
+            document.getElementById('answer-key-status').textContent = 'Upload an answer key to improve AI grading accuracy';
+            document.getElementById('answer-key-status').style.color = '';
+            document.getElementById('delete-answer-key-btn').style.display = 'none';
+        }
+    } catch (e) {
+        showToast('Error deleting answer key', 'error');
+    }
+}
+
+// Grading Modal Functions
+function openGradingModal() {
+    document.getElementById('grading-modal').style.display = 'flex';
+    document.getElementById('grading-progress').style.display = 'block';
+    document.getElementById('grading-results').style.display = 'none';
+    document.getElementById('grading-error').style.display = 'none';
+    
+    // Reset logs
+    document.getElementById('grading-logs').innerHTML = '';
+    updateProgress(0, 'Initializing...');
+    addLog('Starting AI grading process...', 'info');
+    
+    // Start grading
+    runAiGrading();
+}
+
+function closeGradingModal() {
+    document.getElementById('grading-modal').style.display = 'none';
+}
+
+async function runAiGrading() {
+    try {
+        addLog('Connecting to grading server...', 'info');
+        updateProgress(5, 'Connecting...');
+        
+        const response = await fetch('/api/ai-grade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                course_id: pageData.courseId,
+                coursework_id: pageData.courseworkId
+            })
+        });
+        
+        addLog('Server response received', 'success');
+        updateProgress(90, 'Processing results...');
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            // Add detailed logs from response
+            if (data.logs) {
+                data.logs.forEach(log => addLog(log.message, log.type));
+            }
+            
+            addLog(`Grading complete! ${data.results.length} submissions processed`, 'success');
+            
+            // Check for flags
+            const plagiarismFlags = data.results.filter(r => r.plagiarism_flag).length;
+            const aiFlags = data.results.filter(r => r.ai_flag).length;
+            
+            if (plagiarismFlags > 0) {
+                addLog(`⚠ ${plagiarismFlags} submissions flagged for plagiarism`, 'warning');
+            }
+            if (aiFlags > 0) {
+                addLog(`⚠ ${aiFlags} submissions flagged for AI content`, 'warning');
+            }
+            
+            updateProgress(100, 'Complete!');
+            
+            setTimeout(() => {
+                displayGradingResults(data);
+            }, 500);
+        } else {
+            addLog('Error: ' + (data.error || 'Unknown error'), 'error');
+            showGradingError(data.error || 'Grading failed');
+        }
+    } catch (e) {
+        addLog('Network error: ' + e.message, 'error');
+        showGradingError('Network error: ' + e.message);
+    }
+}
+
+function displayGradingResults(data) {
+    document.getElementById('grading-progress').style.display = 'none';
+    document.getElementById('grading-results').style.display = 'block';
+    
+    // Store results for later saving
+    gradingResults = data.results;
+    maxPoints = data.assignment?.max_points || 100;
+    
+    const stats = data.stats;
+    document.getElementById('stats-avg').textContent = stats.avg_grade + '%';
+    document.getElementById('stats-max').textContent = stats.max_grade + '%';
+    document.getElementById('stats-min').textContent = stats.min_grade + '%';
+    
+    // Count flagged
+    const flaggedCount = data.results.filter(r => r.plagiarism_flag || r.ai_flag).length;
+    document.getElementById('stats-flagged').textContent = flaggedCount;
+    
+    const tbody = document.getElementById('grading-results-tbody');
+    tbody.innerHTML = '';
+    
+    data.results.forEach((result, index) => {
+        const row = document.createElement('tr');
+        
+        const gradeColor = result.percentage >= 80 ? 'var(--accent-emerald)' : 
+                          result.percentage >= 60 ? 'var(--accent-amber)' : 'var(--accent-rose)';
+        
+        // Build flags HTML
+        let flagsHtml = '<div class="flag-badges">';
+        if (result.plagiarism_flag) {
+            flagsHtml += `<span class="flag-badge plagiarism">⚠ ${result.plagiarism_score || 0}% Match</span>`;
+        }
+        if (result.ai_flag) {
+            flagsHtml += `<span class="flag-badge ai-content">🤖 ${result.ai_score || 0}% AI</span>`;
+        }
+        if (!result.plagiarism_flag && !result.ai_flag) {
+            flagsHtml += '<span style="color: var(--text-tertiary); font-size: 0.8rem;">None</span>';
+        }
+        flagsHtml += '</div>';
+        
+        row.innerHTML = `
+            <td>
+                <div class="student-name" style="font-weight: 500;">${result.name}</div>
+                <div style="font-size: 0.75rem; color: var(--text-tertiary);">${result.user_id}</div>
+            </td>
+            <td>
+                <div class="grade-cell">
+                    <span class="grade-value" style="color: ${gradeColor}">${result.grade}/${maxPoints}</span>
+                    <div class="grade-bar">
+                        <div class="grade-bar-fill" style="width: ${result.percentage}%; background: ${gradeColor}"></div>
+                    </div>
+                </div>
+            </td>
+            <td>
+                <input type="number" class="grade-input" 
+                       data-index="${index}" 
+                       data-original="${result.grade}"
+                       value="${result.grade}" 
+                       min="0" max="${maxPoints}"
+                       onchange="markGradeModified(this)">
+                <span style="font-size: 0.8rem; color: var(--text-tertiary);">/ ${maxPoints}</span>
+            </td>
+            <td>${flagsHtml}</td>
+            <td>
+                <div class="feedback-cell">${result.feedback}</div>
+            </td>
+        `;
+        
+        tbody.appendChild(row);
+    });
+    
+    // Update the main table AI Grade column
+    updateMainTableGrades(data.results);
+    
+    showToast('Grading complete!', 'success');
+}
+
+function markGradeModified(input) {
+    const original = parseFloat(input.dataset.original);
+    const current = parseFloat(input.value);
+    
+    if (current !== original) {
+        input.classList.add('modified');
+    } else {
+        input.classList.remove('modified');
+    }
+    
+    // Update the stored result
+    const index = parseInt(input.dataset.index);
+    if (gradingResults[index]) {
+        gradingResults[index].adjusted_grade = current;
+    }
+}
+
+async function saveAdjustedGrades() {
+    // Collect all modified grades
+    const modifiedGrades = [];
+    const inputs = document.querySelectorAll('.grade-input');
+    
+    inputs.forEach((input, index) => {
+        const result = gradingResults[index];
+        if (result) {
+            modifiedGrades.push({
+                user_id: result.user_id,
+                name: result.name,
+                grade: parseFloat(input.value),
+                max_points: maxPoints,
+                percentage: Math.round((parseFloat(input.value) / maxPoints) * 100),
+                feedback: result.feedback,
+                confidence: result.confidence
+            });
+        }
+    });
+    
+    showToast('Saving grades...', 'info');
+    
+    try {
+        const response = await fetch('/api/save-grades', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                course_id: pageData.courseId,
+                coursework_id: pageData.courseworkId,
+                grades: modifiedGrades
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showToast('Grades saved successfully!', 'success');
+            
+            // Update main table
+            updateMainTableGrades(modifiedGrades);
+            
+            // Clear modified states
+            inputs.forEach(input => {
+                input.classList.remove('modified');
+                input.dataset.original = input.value;
+            });
+        } else {
+            showToast(data.error || 'Failed to save grades', 'error');
+        }
+    } catch (e) {
+        showToast('Error saving grades: ' + e.message, 'error');
+    }
+}
+
+function showGradingError(message) {
+    document.getElementById('grading-progress').style.display = 'none';
+    document.getElementById('grading-error').style.display = 'block';
+    document.getElementById('grading-error-message').textContent = message;
+}
+
+function updateMainTableGrades(results) {
+    // Create a map for quick lookup
+    const gradesMap = {};
+    results.forEach(r => {
+        gradesMap[r.name] = r;
+    });
+    
+    // Update each row in the main submissions table
+    const rows = document.querySelectorAll('#submissions-tbody tr');
+    rows.forEach(row => {
+        const nameEl = row.querySelector('.student-name');
+        if (nameEl) {
+            const name = nameEl.textContent.trim();
+            const gradeData = gradesMap[name];
+            
+            if (gradeData) {
+                // Find the AI Grade cell (4th column)
+                const cells = row.querySelectorAll('td');
+                if (cells.length >= 4) {
+                    const gradeCell = cells[3].querySelector('span');
+                    if (gradeCell) {
+                        const percentage = gradeData.adjusted_grade ? 
+                            Math.round((gradeData.adjusted_grade / maxPoints) * 100) : 
+                            gradeData.percentage;
+                        const grade = gradeData.adjusted_grade || gradeData.grade;
+                        
+                        const color = percentage >= 80 ? 'var(--accent-emerald)' :
+                                     percentage >= 60 ? 'var(--accent-amber)' : 'var(--accent-rose)';
+                        gradeCell.style.color = color;
+                        gradeCell.textContent = grade;
+                    }
+                }
+                
+                // Update status if flagged
+                if (gradeData.plagiarism_flag || gradeData.ai_flag) {
+                    const statusCell = cells[6];
+                    if (statusCell && gradeData.plagiarism_flag) {
+                        statusCell.innerHTML = '<span class="badge badge-danger">⚠ Flagged</span>';
+                    } else if (statusCell && gradeData.ai_flag) {
+                        statusCell.innerHTML = '<span class="badge badge-violet">🤖 AI Detected</span>';
+                    }
+                }
+            }
+        }
+    });
+}
+
+async function checkExistingGrades() {
+    try {
+        const response = await fetch(`/api/get-grades/${pageData.courseId}/${pageData.courseworkId}`);
+        const data = await response.json();
+        
+        if (data.has_grades && data.results) {
+            // Update main table with existing grades
+            updateMainTableGrades(data.results);
+            console.log('Existing grades loaded:', data.stats);
+        }
+    } catch (e) {
+        console.error('Error checking existing grades:', e);
+    }
+}
+</script>
+{% endblock %}
