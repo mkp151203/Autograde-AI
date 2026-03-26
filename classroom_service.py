@@ -152,11 +152,13 @@ def get_submissions(service, course_id, coursework_id, students_map=None):
     for sub in raw:
         user_id = sub.get("userId", "")
         student = (students_map or {}).get(user_id, {
-            "id": user_id,
             "name": "Unknown Student",
             "email": "",
             "avatar": "https://ui-avatars.com/api/?name=U&background=6366f1&color=fff",
         })
+        # Ensure student always has id (in case it was missing from map)
+        student = dict(student)  # Make a copy
+        student["id"] = user_id  # Always set id from submission userId
 
         grade = sub.get("assignedGrade")
         state = sub.get("state", "")

@@ -197,7 +197,9 @@
                     <tr data-status="{{ sub.status }}">
                         <td>
                             <div class="student-cell">
-                                <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar">
+                                <div class="student-initials" style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%);color:white;display:flex;align-items:center;justify-content:center;font-size:0.7rem;font-weight:600;flex-shrink:0;">
+                                    {{ sub.student.name.split()[0][0] }}{{ sub.student.name.split()[1][0] if sub.student.name.split()|length > 1 else '' }}
+                                </div>
                                 <div>
                                     <div class="student-name">{{ sub.student.name }}</div>
                                     <div class="student-email">{{ sub.student.email }}</div>
@@ -254,7 +256,7 @@
                             {% endif %}
                         </td>
                         <td>
-                            <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                            <a href="{{ url_for('submission_view', course_id=course.id, coursework_id=assignment.id, user_id=sub.student.id) }}"
                                 class="btn btn-ghost btn-sm">
                                 Review →
                             </a>
@@ -287,7 +289,7 @@
                         <span class="vs">matched with</span>
                         <div style="font-weight: 500;">{{ sub.similar_to }}</div>
                     </div>
-                    <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                    <a href="{{ url_for('submission_view', course_id=course.id, coursework_id=assignment.id, user_id=sub.student.id) }}"
                         class="btn btn-secondary btn-sm">Compare</a>
                 </div>
                 {% endif %}
@@ -305,14 +307,15 @@
                 {% for sub in flagged_submissions %}
                 {% if sub.status == 'ai_flagged' %}
                 <div class="focus-card" style="border-left-color: var(--accent-violet);">
-                    <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar"
-                        style="width:32px;height:32px;">
+                    <div class="student-initials" style="width:32px;height:32px;border-radius:50%;background:var(--accent-violet);color:white;display:flex;align-items:center;justify-content:center;font-size:0.7rem;font-weight:600;flex-shrink:0;">
+                        {{ sub.student.name.split()[0][0] }}{{ sub.student.name.split()[1][0] if sub.student.name.split()|length > 1 else '' }}
+                    </div>
                     <div class="focus-info">
                         <div style="font-weight: 500;">{{ sub.student.name }}</div>
                         <div class="focus-reason" style="color: var(--accent-violet);">AI confidence: {{
                             sub.ai_written_score }}%</div>
                     </div>
-                    <a href="{{ url_for('submission_view', submission_id=sub.id) }}"
+                    <a href="{{ url_for('submission_view', course_id=course.id, coursework_id=assignment.id, user_id=sub.student.id) }}"
                         class="btn btn-secondary btn-sm">Review</a>
                 </div>
                 {% endif %}
@@ -722,7 +725,8 @@ function openGradingModal() {
     // Reset logs
     document.getElementById('grading-logs').innerHTML = '';
     updateProgress(0, 'Initializing...');
-    addLog('Starting AI grading process...', 'info');
+    addLog('🚀 Starting AI grading process...', 'info');
+    addLog('📋 Assignment: ' + pageData.assignmentTitle, 'info');
     
     // Start grading
     runAiGrading();
@@ -733,56 +737,72 @@ function closeGradingModal() {
 }
 
 async function runAiGrading() {
-    try {
-        addLog('Connecting to grading server...', 'info');
-        updateProgress(5, 'Connecting...');
-        
-        const response = await fetch('/api/ai-grade', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                course_id: pageData.courseId,
-                coursework_id: pageData.courseworkId
-            })
-        });
-        
-        addLog('Server response received', 'success');
-        updateProgress(90, 'Processing results...');
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Add detailed logs from response
-            if (data.logs) {
-                data.logs.forEach(log => addLog(log.message, log.type));
+    // Use Server-Sent Events for real-time progress
+    const url = `/api/ai-grade-stream?course_id=${encodeURIComponent(pageData.courseId)}&coursework_id=${encodeURIComponent(pageData.courseworkId)}`;
+    
+    const eventSource = new EventSource(url);
+    
+    eventSource.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            
+            if (data.type === 'error') {
+                addLog('Error: ' + data.message, 'error');
+                showGradingError(data.message);
+                eventSource.close();
+                return;
             }
             
-            addLog(`Grading complete! ${data.results.length} submissions processed`, 'success');
-            
-            // Check for flags
-            const plagiarismFlags = data.results.filter(r => r.plagiarism_flag).length;
-            const aiFlags = data.results.filter(r => r.ai_flag).length;
-            
-            if (plagiarismFlags > 0) {
-                addLog(`⚠ ${plagiarismFlags} submissions flagged for plagiarism`, 'warning');
+            if (data.type === 'complete') {
+                // Final results received
+                const plagiarismFlags = data.results.filter(r => r.plagiarism_flag).length;
+                const aiFlags = data.results.filter(r => r.ai_flag).length;
+                
+                if (plagiarismFlags > 0) {
+                    addLog(`⚠ ${plagiarismFlags} submissions flagged for plagiarism`, 'warning');
+                }
+                if (aiFlags > 0) {
+                    addLog(`⚠ ${aiFlags} submissions flagged for AI content`, 'warning');
+                }
+                
+                addLog(`🎉 Grading complete! ${data.results.length} submissions processed`, 'success');
+                updateProgress(100, 'Complete!');
+                
+                setTimeout(() => {
+                    displayGradingResults({
+                        success: true,
+                        results: data.results,
+                        stats: data.stats,
+                        assignment: data.assignment
+                    });
+                }, 500);
+                
+                eventSource.close();
+                return;
             }
-            if (aiFlags > 0) {
-                addLog(`⚠ ${aiFlags} submissions flagged for AI content`, 'warning');
+            
+            // Regular log message
+            if (data.message) {
+                addLog(data.message, data.type || 'info');
+            }
+            if (data.progress !== null && data.progress !== undefined) {
+                updateProgress(data.progress, data.message ? data.message.substring(0, 50) : 'Processing...');
             }
             
-            updateProgress(100, 'Complete!');
-            
-            setTimeout(() => {
-                displayGradingResults(data);
-            }, 500);
-        } else {
-            addLog('Error: ' + (data.error || 'Unknown error'), 'error');
-            showGradingError(data.error || 'Grading failed');
+        } catch (e) {
+            console.error('Error parsing SSE data:', e);
         }
-    } catch (e) {
-        addLog('Network error: ' + e.message, 'error');
-        showGradingError('Network error: ' + e.message);
-    }
+    };
+    
+    eventSource.onerror = function(e) {
+        console.error('SSE error:', e);
+        addLog('Connection error - retrying...', 'warning');
+        // EventSource will auto-reconnect, but if closed, show error
+        if (eventSource.readyState === EventSource.CLOSED) {
+            addLog('Connection lost', 'error');
+            showGradingError('Connection to server lost');
+        }
+    };
 }
 
 function displayGradingResults(data) {

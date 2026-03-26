@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}{{ student.name }} — {{ course.name }}{% endblock %}
+
+{% block breadcrumb %}
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
+<span class="separator">›</span>
+<a href="{{ url_for('course_view', course_id=course.id) }}">{{ course.name }}</a>
+<span class="separator">›</span>
+<span style="color: var(--text-primary); font-weight: 500;">{{ student.name }}</span>
+{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header animate-fade-in">
+    <div style="display: flex; align-items: center; gap: 1rem;">
+        <div class="student-initials" style="width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%);color:white;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:600;flex-shrink:0;box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);">
+            {{ student.initials }}
+        </div>
+        <div>
+            <h2 style="margin: 0; font-size: 1.5rem; font-weight: 700; color: var(--text-primary);">{{ student.name }}</h2>
+            <p style="margin: 0.25rem 0 0; color: var(--text-secondary); font-size: 0.95rem;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 0.25rem; margin-top: -2px;">
+                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                    <polyline points="22,6 12,13 2,6"></polyline>
+                </svg>
+                {{ student.email }}
+            </p>
+        </div>
+    </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-grid stagger">
+    <div class="stat-card">
+        <div class="stat-icon emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Average Grade</h4>
+            <div class="stat-value">{% if student_stats.avg_grade > 0 %}{{ student_stats.avg_grade }}%{% else %}N/A{% endif %}</div>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Submissions</h4>
+            <div class="stat-value">{{ student_stats.submissions_count }} <span style="font-size: 1rem; color: var(--text-tertiary);">/ {{ student_stats.total_assignments }}</span></div>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon rose">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>Copy Flags</h4>
+            <div class="stat-value">{{ student_stats.plagiarism_flags }}</div>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon amber">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v20" />
+                <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+        </div>
+        <div class="stat-content">
+            <h4>AI Flags</h4>
+            <div class="stat-value">{{ student_stats.ai_flags }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="card animate-fade-in" style="margin-top: 2rem;">
+    <div class="card-header">
+        <h3>Assignment History</h3>
+        <span class="badge badge-neutral">{{ student_assignments|length }} Assignments</span>
+    </div>
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Assignment Title</th>
+                    <th>Due Date</th>
+                    <th>Submitted At</th>
+                    <th>Status</th>
+                    <th>Score</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for a in student_assignments %}
+                <tr>
+                    <td>
+                        <div style="font-weight: 500; color: var(--text-primary);">{{ a.title }}</div>
+                    </td>
+                    <td style="color: var(--text-secondary); font-size: 0.85rem;">{{ a.due }}</td>
+                    <td style="color: var(--text-secondary); font-size: 0.85rem;">
+                        {% if a.submitted_at %}
+                            {{ a.submitted_at }}
+                        {% else %}
+                            <span style="color: var(--text-tertiary); font-style: italic;">Not submitted</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if a.status == 'flagged' %}
+                            <span class="badge badge-danger">Flagged</span>
+                        {% elif a.status == 'graded' %}
+                            <span class="badge badge-success">Graded</span>
+                        {% elif a.status == 'pending' %}
+                            <span class="badge badge-warning">Needs Grading</span>
+                        {% else %}
+                            <span class="badge badge-neutral">Missing</span>
+                        {% endif %}
+                        
+                        {% if a.plagiarism_flag %}
+                            <span class="badge badge-danger" style="margin-left: 4px;" title="Plagiarism Flag">CP</span>
+                        {% endif %}
+                        {% if a.ai_flag %}
+                            <span class="badge badge-warning" style="margin-left: 4px;" title="AI Flag">AI</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if a.percentage is not none %}
+                            <div style="display: flex; align-items: center; gap: 0.5rem; width: 100px;">
+                                <div class="progress-bar" style="flex:1;">
+                                    <div class="progress-fill {% if a.percentage >= 80 %}emerald{% elif a.percentage >= 60 %}amber{% else %}rose{% endif %}"
+                                        style="width: {{ a.percentage }}%;"></div>
+                                </div>
+                                <span style="font-weight: 600; font-size: 0.85rem; color: {% if a.percentage >= 80 %}var(--accent-emerald){% elif a.percentage >= 60 %}var(--accent-amber){% else %}var(--accent-rose){% endif %};">{{ a.percentage }}%</span>
+                            </div>
+                        {% else %}
+                            <span style="color: var(--text-tertiary); font-size: 0.85rem;">—</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if a.submitted_at %}
+                        <!-- Make sure the arguments match the route definition: course_id, coursework_id, user_id -->
+                        <a href="{{ url_for('submission_view', course_id=course.id, coursework_id=a.id, user_id=student.id) }}" class="btn btn-ghost btn-sm">
+                            View Work →
+                        </a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                {% if student_assignments|length == 0 %}
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 2rem; color: var(--text-tertiary);">
+                        No assignments found for this course.
+                    </td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

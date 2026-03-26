@@ -263,7 +263,8 @@ def grade_all_submissions(
     answer_key: str = None,
     assignment_materials_text: str = None,
     max_points: int = 100,
-    api_key: str = None
+    api_key: str = None,
+    progress_callback=None
 ) -> tuple:
     """
     Grade all submissions for an assignment.
@@ -278,12 +279,18 @@ def grade_all_submissions(
         assignment_materials_text: Extracted text from assignment attachments (PDFs, etc.)
         max_points: Maximum points for the assignment
         api_key: Gemini API key
+        progress_callback: Optional callback function(message, type, progress_percent)
         
     Returns:
         tuple: (results_list, stats_dict)
         - results_list: List of dicts with student info and grades
         - stats_dict: Statistics about the grading
     """
+    def log(msg, msg_type="info", progress=None):
+        logger.info(f"  {msg}")
+        if progress_callback:
+            progress_callback(msg, msg_type, progress)
+    
     if not api_key:
         raise ValueError("Gemini API key is required")
     
@@ -293,6 +300,7 @@ def grade_all_submissions(
         full_description += f"\n\n--- Assignment Materials/Instructions ---\n{assignment_materials_text}"
     
     # Step 1: Download and extract text from all submissions
+    log(f"Downloading submissions from Google Classroom...", "info", 5)
     logger.info(f"Downloading submissions for course={course_id}, assignment={coursework_id}")
     submissions_data = download_submissions(credentials, course_id, coursework_id)
     
@@ -301,14 +309,18 @@ def grade_all_submissions(
     errors = 0
     
     total_submissions = len(submissions_data)
-    logger.info(f"Grading {total_submissions} submissions...")
+    log(f"Found {total_submissions} submissions to grade", "success", 10)
+    logger.info(f"Grading {total_submissions} submissions with parallel processing...")
     
-    # Step 2: Grade each submission
-    for idx, (user_id, data) in enumerate(submissions_data.items()):
+    import concurrent.futures
+    
+    def _process_single(idx, user_id, data):
         student_name = data.get("name", "Unknown")
         submission_text = data.get("text", "")
         files = data.get("files", [])
         
+        progress_pct = 10 + int((idx / max(total_submissions, 1)) * 75)
+        log(f"[{idx+1}/{total_submissions}] Grading {student_name}...", "info", progress_pct)
         logger.info(f"  [{idx+1}/{total_submissions}] Grading {student_name}...")
         
         try:
@@ -335,18 +347,15 @@ def grade_all_submissions(
                 "files": files
             }
             
-            results.append(result_entry)
+            grade_pct = result_entry["percentage"]
+            log(f"✓ {student_name}: {grade_result['grade']}/{max_points} ({grade_pct}%)", "success", progress_pct + 1)
             
-            if grade_result["grade"] > 0 or submission_text:
-                grades.append(grade_result["grade"])
-                
-            # Small delay to avoid rate limits
-            time.sleep(0.5)
-            
+            return True, result_entry, grade_result["grade"], submission_text
         except Exception as e:
             logger.error(f"Failed to grade {student_name}: {e}")
-            errors += 1
-            results.append({
+            log(f"✗ Error grading {student_name}: {str(e)[:50]}", "error", progress_pct + 1)
+            
+            result_entry = {
                 "user_id": user_id,
                 "name": student_name,
                 "grade": 0,
@@ -359,7 +368,26 @@ def grade_all_submissions(
                 "text_preview": "",
                 "files": files,
                 "error": True
-            })
+            }
+            return False, result_entry, 0, ""
+
+    # Step 2: Grade each submission concurrently
+    # max_workers=5 is a safe limit to avoid instant 429 Too Many Requests from Gemini API
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+        futures = {
+            executor.submit(_process_single, idx, user_id, data): user_id
+            for idx, (user_id, data) in enumerate(submissions_data.items())
+        }
+        
+        for future in concurrent.futures.as_completed(futures):
+            success, result_entry, grade, submission_text = future.result()
+            results.append(result_entry)
+            
+            if success:
+                if grade > 0 or submission_text:
+                    grades.append(grade)
+            else:
+                errors += 1
     
     # Calculate statistics
     stats = {

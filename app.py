@@ -204,12 +204,59 @@ def logout():
     return redirect(url_for("index"))
 
 
+@app.route("/api/reset-all", methods=["POST"])
+@login_required
+def api_reset_all():
+    """Clear all cached data, grades, uploads, and database records."""
+    import shutil
+    import database
+    
+    try:
+        # Clear database tables
+        db_counts = database.reset_all_data()
+        
+        # Clear upload directories
+        uploads_dir = os.path.join(os.path.dirname(__file__), 'static', 'uploads')
+        files_deleted = 0
+        
+        if os.path.exists(uploads_dir):
+            for item in os.listdir(uploads_dir):
+                item_path = os.path.join(uploads_dir, item)
+                try:
+                    if os.path.isdir(item_path):
+                        shutil.rmtree(item_path)
+                        files_deleted += 1
+                    elif os.path.isfile(item_path):
+                        os.remove(item_path)
+                        files_deleted += 1
+                except Exception as e:
+                    print(f"Error deleting {item_path}: {e}")
+        
+        return jsonify({
+            "success": True,
+            "message": "All data cleared successfully",
+            "deleted": {
+                "cached_submissions": db_counts.get('cached_submissions', 0),
+                "ai_grades": db_counts.get('ai_grades', 0),
+                "answer_keys": db_counts.get('answer_keys', 0),
+                "saved_resources": db_counts.get('saved_resources', 0),
+                "upload_folders": files_deleted
+            }
+        })
+    except Exception as e:
+        print(f"Error resetting data: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+
 # ─── App Routes (now using real Classroom data) ──────────────────────────────
 
 @app.route("/dashboard")
 @login_required
 def dashboard():
     from classroom_service import build_classroom_service, get_courses, get_students
+    import database
 
     credentials = _credentials_from_session()
     if not credentials:
@@ -233,7 +280,6 @@ def dashboard():
     # Get AI graded count from database
     ai_graded = 0
     try:
-        import database
         conn = database.get_db_connection()
         cursor = conn.execute("SELECT COUNT(*) FROM ai_grades")
         ai_graded = cursor.fetchone()[0]
@@ -241,29 +287,40 @@ def dashboard():
     except Exception:
         pass
 
-    # Gather a few recent submissions across first course (for the dashboard table)
+    # Get recent graded submissions from database
     recent_submissions = []
-    if courses:
-        from classroom_service import get_assignments, get_submissions
-        first_course = courses[0]
-        assignments = get_assignments(service, first_course["id"])
-        if assignments:
-            students = get_students(service, first_course["id"])
-            students_map = {s["id"]: s for s in students}
-            for a in assignments[:2]:
-                subs = get_submissions(service, first_course["id"], a["id"], students_map)
-                for s in subs:
-                    s["assignment"] = a["title"]
-                    # Count pending submissions
-                    if s.get("status") == "pending":
-                        pending_submissions += 1
-                recent_submissions.extend(subs)
-            recent_submissions = recent_submissions[:4]
+    try:
+        recent_graded = database.get_recent_graded_submissions(limit=6)
+        for sub in recent_graded:
+            # Get initials for avatar
+            name = sub["student_name"] or "Unknown"
+            initials = ''.join([n[0].upper() for n in name.split()[:2]])
+            recent_submissions.append({
+                "student": {
+                    "name": name,
+                    "initials": initials,
+                    "avatar": f"https://ui-avatars.com/api/?name={name.replace(' ', '+')}&background=6366f1&color=fff"
+                },
+                "assignment": sub["coursework_id"][:8] + "...",  # Will be replaced with actual title
+                "ai_grade": sub["percentage"],
+                "status": sub["status"]
+            })
+    except Exception:
+        pass
 
-    # Gather all students across first course for the leaderboard
-    all_students = []
-    if courses:
-        all_students = get_students(service, courses[0]["id"])
+    # Get top performers with actual avg grades from database
+    top_performers = []
+    try:
+        top_performers = database.get_top_performers(limit=5)
+    except Exception:
+        pass
+    
+    # Get all students with their stats for the Students tab
+    all_students_stats = []
+    try:
+        all_students_stats = database.get_all_student_stats()
+    except Exception:
+        pass
 
     # Build stats object
     stats = {
@@ -279,9 +336,11 @@ def dashboard():
         user=user,
         courses=courses,
         recent_submissions=recent_submissions,
-        students=all_students,
+        students=all_students_stats,
+        top_performers=top_performers,
         stats=stats,
     )
+
 
 
 @app.route("/course/<course_id>")
@@ -312,6 +371,9 @@ def course_view(course_id):
     students = get_students(service, course_id)
     students_map = {s["id"]: s for s in students}
     
+    # Collect all submissions per student across assignments
+    student_submissions = {s["id"]: [] for s in students}  # user_id -> list of assignment submissions
+    
     # Calculate real average grade and enrich assignment data
     total_grades = []
     for assignment in assignments:
@@ -319,6 +381,12 @@ def course_view(course_id):
         try:
             submissions = get_submissions(service, course_id, assignment["id"], students_map)
             assignment["submissions_count"] = len([s for s in submissions if s.get("submitted_at")])
+            
+            # Track which students submitted this assignment
+            for sub in submissions:
+                if sub.get("submitted_at") and sub.get("user_id"):
+                    if sub["user_id"] in student_submissions:
+                        student_submissions[sub["user_id"]].append(assignment["id"])
         except:
             assignment["submissions_count"] = 0
         
@@ -336,16 +404,36 @@ def course_view(course_id):
     
     avg_grade = round(sum(total_grades) / len(total_grades), 1) if total_grades else 0
     
-    # Update student grades with real data from database
+    # Update student grades and submissions with real data from database
     for student in students:
         student_grades = []
+        grade_history = []  # For trend calculation (oldest to newest)
+        
         for assignment in assignments:
             grades = database.get_ai_grades(course_id, assignment["id"])
             if grades and student["id"] in grades:
-                student_grades.append(grades[student["id"]].get("percentage", 0))
+                pct = grades[student["id"]].get("percentage", 0)
+                student_grades.append(pct)
+                grade_history.append(pct)
+        
+        # Set submission count
+        student["submissions"] = len(student_submissions.get(student["id"], []))
         
         if student_grades:
             student["avg_grade"] = round(sum(student_grades) / len(student_grades), 1)
+            
+            # Calculate trend based on recent vs earlier grades
+            if len(grade_history) >= 2:
+                mid = len(grade_history) // 2
+                early_avg = sum(grade_history[:mid]) / mid if mid > 0 else 0
+                recent_avg = sum(grade_history[mid:]) / len(grade_history[mid:])
+                
+                if recent_avg > early_avg + 5:
+                    student["trend"] = "up"
+                elif recent_avg < early_avg - 5:
+                    student["trend"] = "down"
+                else:
+                    student["trend"] = "stable"
     
     leaderboard = sorted(students, key=lambda s: s.get("avg_grade", 0), reverse=True)
     focus_students = [s for s in students if s.get("avg_grade", 0) < 70 and s.get("avg_grade", 0) > 0]
@@ -436,37 +524,298 @@ def assignment_view(course_id, assignment_id):
 
 
 @app.route("/submission/<submission_id>")
+@app.route("/submission/<course_id>/<coursework_id>/<user_id>")
 @login_required
-def submission_view(submission_id):
-    # For now this remains a stub – the real submission detail
-    # requires knowing course_id and coursework_id.  We keep the route
-    # so old links don't 404.
+def submission_view(submission_id=None, course_id=None, coursework_id=None, user_id=None):
+    from classroom_service import build_classroom_service, get_courses, get_students, get_assignments, get_submissions
+    import database
+    
+    # Debug logging
+    print(f"[DEBUG] submission_view called with: submission_id={submission_id}, course_id={course_id}, coursework_id={coursework_id}, user_id={user_id}")
+    
+    credentials = _credentials_from_session()
+    if not credentials:
+        session.clear()
+        return redirect(url_for("login"))
+    
+    service = build_classroom_service(credentials)
     user = session.get("user", {})
-    stub_submission = {
-        "id": submission_id,
-        "student": {
-            "name": "Student", "email": "", "avatar": "",
-            "avg_grade": 0, "submissions": 0, "trend": "stable",
-        },
-        "assignment": "",
-        "file_type": "pdf",
-        "submitted_at": "",
-        "grade": None,
-        "ai_grade": None,
-        "feedback": "",
-        "plagiarism_score": 0,
-        "ai_written_score": 0,
-        "similar_to": None,
-        "status": "pending",
-    }
+    courses = get_courses(service)
+    
+    # If only submission_id is provided (old route), return stub
+    if not course_id or not coursework_id or not user_id:
+        print(f"[DEBUG] Using stub - missing params: course_id={course_id}, coursework_id={coursework_id}, user_id={user_id}")
+        stub_submission = {
+            "id": submission_id or "",
+            "student": {
+                "name": "Student", 
+                "initials": "S",
+                "avg_grade": 0, 
+                "submissions": 0,
+            },
+            "file_type": "pdf",
+            "submitted_at": "",
+            "grade": None,
+            "ai_grade": None,
+            "feedback": "",
+            "plagiarism_score": 0,
+            "ai_written_score": 0,
+            "similar_to": None,
+            "status": "pending",
+        }
+        return render_template(
+            "submission_view.html",
+            user=user,
+            course={"id": "", "name": "Course", "color": "#6366f1"},
+            courses=courses,
+            assignment={"id": "", "title": "Assignment"},
+            submission=stub_submission,
+            resources=[],
+        )
+    
+    # Get real course data
+    course = None
+    for c in courses:
+        if c["id"] == course_id:
+            course = c
+            break
+    
+    if not course:
+        course = {"id": course_id, "name": "Course", "color": "#6366f1"}
+    
+    # Get assignment data
+    assignments = get_assignments(service, course_id)
+    assignment = None
+    for a in assignments:
+        if a["id"] == coursework_id:
+            assignment = a
+            break
+    
+    if not assignment:
+        assignment = {"id": coursework_id, "title": "Assignment"}
+    
+    # Get student data
+    students = get_students(service, course_id)
+    students_map = {s["id"]: s for s in students}
+    student_info = students_map.get(user_id, {"id": user_id, "name": "Unknown Student"})
+    
+    # Get initials
+    name = student_info.get("name", "Unknown")
+    name_parts = name.split()
+    initials = name_parts[0][0].upper() if name_parts else "?"
+    if len(name_parts) > 1:
+        initials += name_parts[1][0].upper()
+    
+    # Get submissions for this assignment
+    submissions = get_submissions(service, course_id, coursework_id, students_map)
+    submission_data = None
+    for sub in submissions:
+        if sub["student"]["id"] == user_id:
+            submission_data = sub
+            break
+    
+    # Get AI grade from database if available
+    ai_grade_data = database.get_student_ai_grade(course_id, coursework_id, user_id)
+    
+    if submission_data:
+        submission_data["student"]["initials"] = initials
+        if ai_grade_data:
+            submission_data["ai_grade"] = ai_grade_data.get("percentage")
+            submission_data["grade"] = ai_grade_data.get("grade")
+            submission_data["feedback"] = ai_grade_data.get("feedback", "")
+            submission_data["plagiarism_score"] = ai_grade_data.get("plagiarism_score", 0)
+            submission_data["ai_written_score"] = ai_grade_data.get("ai_score", 0)
+            submission_data["similar_to"] = ai_grade_data.get("similar_to")
+            submission_data["strengths"] = ai_grade_data.get("strengths", [])
+            submission_data["improvements"] = ai_grade_data.get("improvements", [])
+            
+            # Update status based on flags
+            if ai_grade_data.get("plagiarism_flag"):
+                submission_data["status"] = "flagged"
+            elif ai_grade_data.get("ai_flag"):
+                submission_data["status"] = "ai_flagged"
+            elif ai_grade_data.get("grade"):
+                submission_data["status"] = "graded"
+    else:
+        # Create stub submission data
+        submission_data = {
+            "id": "",
+            "student": {
+                "id": user_id,
+                "name": name,
+                "initials": initials,
+            },
+            "file_type": "pdf",
+            "submitted_at": "",
+            "grade": ai_grade_data.get("grade") if ai_grade_data else None,
+            "ai_grade": ai_grade_data.get("percentage") if ai_grade_data else None,
+            "feedback": ai_grade_data.get("feedback", "") if ai_grade_data else "",
+            "plagiarism_score": ai_grade_data.get("plagiarism_score", 0) if ai_grade_data else 0,
+            "ai_written_score": ai_grade_data.get("ai_score", 0) if ai_grade_data else 0,
+            "similar_to": ai_grade_data.get("similar_to") if ai_grade_data else None,
+            "strengths": ai_grade_data.get("strengths", []) if ai_grade_data else [],
+            "improvements": ai_grade_data.get("improvements", []) if ai_grade_data else [],
+            "status": "pending",
+        }
+        if ai_grade_data:
+            if ai_grade_data.get("plagiarism_flag"):
+                submission_data["status"] = "flagged"
+            elif ai_grade_data.get("ai_flag"):
+                submission_data["status"] = "ai_flagged"
+            elif ai_grade_data.get("grade"):
+                submission_data["status"] = "graded"
+    
     return render_template(
         "submission_view.html",
         user=user,
-        course={"id": "", "name": "Course", "color": "#6366f1"},
-        courses=[],
-        assignment={"id": "", "title": "Assignment"},
-        submission=stub_submission,
+        course=course,
+        courses=courses,
+        assignment=assignment,
+        submission=submission_data,
         resources=[],
+    )
+
+
+@app.route("/course/<course_id>/student/<user_id>")
+@login_required
+def student_view(course_id, user_id):
+    from classroom_service import build_classroom_service, get_courses, get_students, get_assignments, get_submissions
+    import database
+    
+    credentials = _credentials_from_session()
+    if not credentials:
+        session.clear()
+        return redirect(url_for("login"))
+        
+    service = build_classroom_service(credentials)
+    user = session["user"]
+    courses = get_courses(service)
+    
+    # Get course details
+    course = next((c for c in courses if c["id"] == course_id), None)
+    if not course and courses:
+        course = courses[0]
+    elif not course:
+         course = {"id": course_id, "name": "Course", "section": "", "color": "#6366f1"}
+         
+    # Get student info from Classroom
+    students_list = get_students(service, course_id)
+    students_map = {s["id"]: s for s in students_list}
+    student = students_map.get(user_id, {"id": user_id, "name": "Unknown", "email": ""})
+    
+    # Get initials 
+    name = student.get("name", "Unknown")
+    name_parts = name.split()
+    initials = name_parts[0][0].upper() if name_parts else "?"
+    if len(name_parts) > 1:
+        initials += name_parts[1][0].upper()
+    student["initials"] = initials
+    
+    # Get all assignments for this course
+    assignments = get_assignments(service, course_id)
+    
+    # Get student data from our database 
+    student_db_data = database.get_student_details(user_id)
+    
+    # Process assignments and submissions together
+    student_assignments = []
+    
+    # Default stats
+    total_score = 0
+    graded_count = 0
+    plagiarism_flags = 0
+    ai_flags = 0
+    
+    # Map coursework_id to database grades for easy lookup
+    db_grades_map = {}
+    if student_db_data and student_db_data.get("grades"):
+        for g in student_db_data["grades"]:
+            # Only consider grades for THIS course
+            if g.get("course_id") == course_id:
+                db_grades_map[g.get("coursework_id")] = g
+                
+                # Count flags
+                if g.get("plagiarism_flag"):
+                    plagiarism_flags += 1
+                if g.get("ai_flag"):
+                    ai_flags += 1
+    
+    # Retrieve actual submissions to determine submission status/date
+    # To avoid many individual API calls, we could aggregate, but for one student it's okay to iterate
+    for assignment in assignments:
+        coursework_id = assignment["id"]
+        
+        assignment_data = {
+            "id": coursework_id,
+            "title": assignment.get("title", "Untitled"),
+            "due": assignment.get("due", "No due date"),
+            "submitted_at": "",
+            "status": "pending",
+            "grade": None,
+            "percentage": None,
+            "plagiarism_flag": False,
+            "ai_flag": False
+        }
+        
+        # Check specific submission first for submitted_at date via API
+        try:
+             # This gets all submissions for this coursework, though inefficient, better to just check DB first
+             subs = get_submissions(service, course_id, coursework_id, students_map)
+             for sub in subs:
+                 if sub.get("student", {}).get("id") == user_id:
+                     assignment_data["submitted_at"] = sub.get("submitted_at", "")
+                     # If the API knows they submitted it, mark pending (not graded yet)
+                     if assignment_data["submitted_at"]:
+                          assignment_data["status"] = "pending"
+                     break
+        except Exception:
+             pass
+             
+        # Override with our database records if graded
+        if coursework_id in db_grades_map:
+             db_grade = db_grades_map[coursework_id]
+             assignment_data["grade"] = db_grade.get("grade")
+             assignment_data["percentage"] = db_grade.get("percentage")
+             assignment_data["plagiarism_flag"] = db_grade.get("plagiarism_flag", False)
+             assignment_data["ai_flag"] = db_grade.get("ai_flag", False)
+             
+             if assignment_data["plagiarism_flag"] or assignment_data["ai_flag"]:
+                assignment_data["status"] = "flagged"
+             else:
+                assignment_data["status"] = "graded"
+                
+             # Add to totals for average calculation
+             if assignment_data["percentage"] is not None:
+                 total_score += assignment_data["percentage"]
+                 graded_count += 1
+                 
+             if not assignment_data["submitted_at"]:
+                  # Fallback to graded_at if we don't have submitted_at
+                  assignment_data["submitted_at"] = db_grade.get("graded_at", "")[:10]
+                  
+        student_assignments.append(assignment_data)
+        
+    # Calculate stats
+    avg_grade = round(total_score / graded_count, 1) if graded_count > 0 else 0
+    submissions_count = sum(1 for a in student_assignments if a.get("submitted_at"))
+    
+    student_stats = {
+        "avg_grade": avg_grade,
+        "submissions_count": submissions_count,
+        "total_assignments": len(assignments),
+        "plagiarism_flags": plagiarism_flags,
+        "ai_flags": ai_flags,
+        "trend": "stable" # simplification
+    }
+
+    return render_template(
+        "student_view.html",
+        user=user,
+        course=course,
+        courses=courses,
+        student=student,
+        student_stats=student_stats,
+        student_assignments=student_assignments
     )
 
 
@@ -976,6 +1325,210 @@ def delete_answer_key():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/ai-grade-stream")
+@login_required
+def api_ai_grade_stream():
+    """SSE endpoint for real-time AI grading progress."""
+    from flask import Response
+    from ai_grader import grade_all_submissions, extract_assignment_materials
+    from classroom_service import build_classroom_service, get_assignments
+    from copy_detector import run_copy_check
+    from ai_detector import run_ai_detection
+    import database
+    import queue
+    import threading
+    
+    course_id = request.args.get("course_id", "")
+    coursework_id = request.args.get("coursework_id", "")
+    
+    if not course_id or not coursework_id:
+        def error_gen():
+            yield f"data: {json.dumps({'type': 'error', 'message': 'course_id and coursework_id required'})}\n\n"
+        return Response(error_gen(), mimetype='text/event-stream')
+    
+    gemini_key = os.getenv("GOOGLE_CLASSROOM_API_KEY")
+    if not gemini_key:
+        def error_gen():
+            yield f"data: {json.dumps({'type': 'error', 'message': 'Gemini API Key not configured'})}\n\n"
+        return Response(error_gen(), mimetype='text/event-stream')
+    
+    credentials = _credentials_from_session()
+    if not credentials:
+        def error_gen():
+            yield f"data: {json.dumps({'type': 'error', 'message': 'Authentication expired'})}\n\n"
+        return Response(error_gen(), mimetype='text/event-stream')
+    
+    # Use a queue for thread-safe message passing
+    log_queue = queue.Queue()
+    
+    def add_log(message, log_type="info", progress=None):
+        log_queue.put({"message": message, "type": log_type, "progress": progress})
+    
+    def run_grading():
+        try:
+            service = build_classroom_service(credentials)
+            assignments = get_assignments(service, course_id)
+            assignment = next((a for a in assignments if a["id"] == coursework_id), None)
+            
+            if not assignment:
+                log_queue.put({"type": "error", "message": "Assignment not found", "done": True})
+                return
+            
+            assignment_title = assignment.get("title", "Assignment")
+            assignment_description = assignment.get("description", "")
+            max_points = assignment.get("maxPoints", 100) or 100
+            materials = assignment.get("materials", [])
+            
+            add_log(f"Processing assignment: {assignment_title}", "info", 2)
+            
+            assignment_materials_text = ""
+            if materials:
+                add_log(f"Extracting text from {len(materials)} attached material(s)...", "info", 3)
+                assignment_materials_text = extract_assignment_materials(credentials, materials)
+                if assignment_materials_text:
+                    add_log(f"Extracted {len(assignment_materials_text)} chars from materials", "success", 4)
+            
+            answer_key_data = database.get_answer_key(course_id, coursework_id)
+            answer_key = answer_key_data["answer_key_text"] if answer_key_data else None
+            
+            if answer_key:
+                add_log("Answer key found, using for grading reference", "success", 5)
+            
+            add_log("Starting AI grading...", "info", 6)
+            
+            results, stats = grade_all_submissions(
+                credentials=credentials,
+                course_id=course_id,
+                coursework_id=coursework_id,
+                assignment_title=assignment_title,
+                assignment_description=assignment_description,
+                answer_key=answer_key,
+                assignment_materials_text=assignment_materials_text,
+                max_points=max_points,
+                api_key=gemini_key,
+                progress_callback=add_log
+            )
+            
+            add_log(f"Graded {len(results)} submissions", "success", 85)
+            
+            # Initialize flags
+            for result in results:
+                result["plagiarism_score"] = 0
+                result["plagiarism_flag"] = False
+                result["similar_to"] = ""
+                result["ai_score"] = 0
+                result["ai_flag"] = False
+            
+            # Plagiarism check
+            add_log("Running plagiarism check...", "info", 86)
+            try:
+                plag_results, plag_stats, _ = run_copy_check(credentials, course_id, coursework_id, threshold=0.3)
+                plagiarism_map = {}
+                for pair in plag_results:
+                    id_a = pair.get("id_a")
+                    id_b = pair.get("id_b")
+                    similarity = pair.get("similarity", 0)
+                    if id_a not in plagiarism_map or similarity > plagiarism_map[id_a]["score"]:
+                        plagiarism_map[id_a] = {"score": similarity, "similar_to": pair.get("student_b", "")}
+                    if id_b not in plagiarism_map or similarity > plagiarism_map[id_b]["score"]:
+                        plagiarism_map[id_b] = {"score": similarity, "similar_to": pair.get("student_a", "")}
+                
+                for result in results:
+                    user_plag = plagiarism_map.get(result["user_id"])
+                    if user_plag:
+                        plag_score = user_plag["score"]
+                        result["plagiarism_score"] = plag_score
+                        result["plagiarism_flag"] = plag_score >= 40
+                        if result["plagiarism_flag"]:
+                            result["similar_to"] = user_plag["similar_to"]
+                
+                add_log(f"✓ Plagiarism check complete - {plag_stats.get('flagged_pairs', 0)} pairs flagged", "success", 90)
+            except Exception as plag_e:
+                add_log(f"⚠ Plagiarism check failed: {str(plag_e)[:50]}", "warning", 90)
+            
+            # AI detection
+            add_log("Running AI content detection...", "info", 91)
+            try:
+                hf_token = os.getenv("HF_API_TOKEN", "")
+                if hf_token:
+                    ai_results_list, ai_stats = run_ai_detection(credentials, course_id, coursework_id, hf_token)
+                    if ai_results_list:
+                        ai_map = {r.get("user_id"): r for r in ai_results_list}
+                        for result in results:
+                            user_ai = ai_map.get(result["user_id"], {})
+                            ai_score = user_ai.get("ai_score", 0)
+                            result["ai_score"] = ai_score
+                            result["ai_flag"] = ai_score >= 50
+                        add_log(f"✓ AI detection complete - {ai_stats.get('flagged', 0)} flagged", "success", 95)
+                else:
+                    add_log("⚠ AI detection skipped - HF_API_TOKEN not configured", "warning", 95)
+            except Exception as ai_e:
+                add_log(f"⚠ AI detection failed: {str(ai_e)[:50]}", "warning", 95)
+            
+            # Save grades
+            add_log("Saving grades to database...", "info", 96)
+            for result in results:
+                database.upsert_ai_grade({
+                    "course_id": course_id,
+                    "coursework_id": coursework_id,
+                    "user_id": result["user_id"],
+                    "student_name": result["name"],
+                    "grade": result["grade"],
+                    "max_points": result["max_points"],
+                    "percentage": result["percentage"],
+                    "feedback": result["feedback"],
+                    "strengths": result.get("strengths", ""),
+                    "improvements": result.get("improvements", ""),
+                    "confidence": result["confidence"],
+                    "plagiarism_score": result.get("plagiarism_score", 0),
+                    "ai_score": result.get("ai_score", 0),
+                    "plagiarism_flag": result.get("plagiarism_flag", False),
+                    "ai_flag": result.get("ai_flag", False)
+                })
+            
+            add_log("✓ All grades saved successfully!", "success", 100)
+            
+            # Send final results
+            log_queue.put({
+                "type": "complete",
+                "results": results,
+                "stats": stats,
+                "assignment": {
+                    "title": assignment_title,
+                    "max_points": max_points,
+                    "has_answer_key": answer_key is not None
+                },
+                "done": True
+            })
+            
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            log_queue.put({"type": "error", "message": str(e), "done": True})
+    
+    def generate():
+        # Start grading in background thread
+        thread = threading.Thread(target=run_grading)
+        thread.start()
+        
+        while True:
+            try:
+                msg = log_queue.get(timeout=120)  # 2 minute timeout
+                yield f"data: {json.dumps(msg)}\n\n"
+                if msg.get("done"):
+                    break
+            except queue.Empty:
+                yield f"data: {json.dumps({'type': 'error', 'message': 'Timeout waiting for grading', 'done': True})}\n\n"
+                break
+        
+        thread.join(timeout=5)
+    
+    return Response(generate(), mimetype='text/event-stream', headers={
+        'Cache-Control': 'no-cache',
+        'X-Accel-Buffering': 'no'
+    })
+
+
 @app.route("/api/ai-grade", methods=["POST"])
 @login_required
 def api_ai_grade():
@@ -985,7 +1538,6 @@ def api_ai_grade():
     from copy_detector import run_copy_check
     from ai_detector import run_ai_detection
     import database
-    from concurrent.futures import ThreadPoolExecutor
     
     data = request.get_json()
     course_id = data.get("course_id", "")
@@ -1005,6 +1557,9 @@ def api_ai_grade():
     
     logs = []
     
+    def add_log(message, log_type="info", progress=None):
+        logs.append({"message": message, "type": log_type, "progress": progress})
+    
     try:
         # Get assignment details from Classroom API
         service = build_classroom_service(credentials)
@@ -1019,26 +1574,26 @@ def api_ai_grade():
         max_points = assignment.get("maxPoints", 100) or 100
         materials = assignment.get("materials", [])
         
-        logs.append({"message": f"Processing assignment: {assignment_title}", "type": "info"})
+        add_log(f"Processing assignment: {assignment_title}", "info", 2)
         
         # Extract text from assignment materials (PDFs, docs attached to the assignment)
         assignment_materials_text = ""
         if materials:
-            logs.append({"message": f"Extracting text from {len(materials)} attached material(s)...", "type": "info"})
+            add_log(f"Extracting text from {len(materials)} attached material(s)...", "info", 3)
             assignment_materials_text = extract_assignment_materials(credentials, materials)
             if assignment_materials_text:
-                logs.append({"message": f"Extracted {len(assignment_materials_text)} chars from materials", "type": "success"})
+                add_log(f"Extracted {len(assignment_materials_text)} chars from materials", "success", 4)
         
         # Get answer key if available
         answer_key_data = database.get_answer_key(course_id, coursework_id)
         answer_key = answer_key_data["answer_key_text"] if answer_key_data else None
         
         if answer_key:
-            logs.append({"message": "Answer key found, using for grading reference", "type": "success"})
+            add_log("Answer key found, using for grading reference", "success", 5)
         
-        logs.append({"message": "Starting AI grading...", "type": "info"})
+        add_log("Starting AI grading...", "info", 6)
         
-        # Run grading
+        # Run grading with progress callback
         results, stats = grade_all_submissions(
             credentials=credentials,
             course_id=course_id,
@@ -1048,13 +1603,14 @@ def api_ai_grade():
             answer_key=answer_key,
             assignment_materials_text=assignment_materials_text,
             max_points=max_points,
-            api_key=gemini_key
+            api_key=gemini_key,
+            progress_callback=add_log
         )
         
-        logs.append({"message": f"Graded {len(results)} submissions", "type": "success"})
+        add_log(f"Graded {len(results)} submissions", "success", 85)
         
         # Run plagiarism and AI detection in background
-        logs.append({"message": "Running plagiarism and AI content detection...", "type": "info"})
+        add_log("Running plagiarism check...", "info", 86)
         
         # Initialize flags for all results
         for result in results:
@@ -1092,11 +1648,12 @@ def api_ai_grade():
                     if result["plagiarism_flag"]:
                         result["similar_to"] = user_plag["similar_to"]
             
-            logs.append({"message": f"Plagiarism check complete - {plag_stats.get('flagged_pairs', 0)} pairs flagged", "type": "success"})
+            add_log(f"✓ Plagiarism check complete - {plag_stats.get('flagged_pairs', 0)} pairs flagged", "success", 90)
         except Exception as plag_e:
-            logs.append({"message": f"Plagiarism check failed: {str(plag_e)[:50]}", "type": "warning"})
+            add_log(f"⚠ Plagiarism check failed: {str(plag_e)[:50]}", "warning", 90)
         
         # AI content detection
+        add_log("Running AI content detection...", "info", 91)
         try:
             hf_token = os.getenv("HF_API_TOKEN", "")
             if hf_token:
@@ -1112,13 +1669,14 @@ def api_ai_grade():
                         result["ai_score"] = ai_score
                         result["ai_flag"] = ai_score >= 50  # Flag if 50%+ AI content
                     
-                    logs.append({"message": f"AI detection complete - {ai_stats.get('flagged', 0)} flagged", "type": "success"})
+                    add_log(f"✓ AI detection complete - {ai_stats.get('flagged', 0)} flagged", "success", 95)
             else:
-                logs.append({"message": "AI detection skipped - HF_API_TOKEN not configured", "type": "warning"})
+                add_log("⚠ AI detection skipped - HF_API_TOKEN not configured", "warning", 95)
         except Exception as ai_e:
-            logs.append({"message": f"AI detection failed: {str(ai_e)[:50]}", "type": "warning"})
+            add_log(f"⚠ AI detection failed: {str(ai_e)[:50]}", "warning", 95)
         
         # Save grades to database
+        add_log("Saving grades to database...", "info", 96)
         for result in results:
             database.upsert_ai_grade({
                 "course_id": course_id,
@@ -1137,6 +1695,8 @@ def api_ai_grade():
                 "plagiarism_flag": result.get("plagiarism_flag", False),
                 "ai_flag": result.get("ai_flag", False)
             })
+        
+        add_log("✓ All grades saved successfully!", "success", 100)
         
         return jsonify({
             "success": True,
@@ -1241,6 +1801,138 @@ def api_get_grades(course_id, coursework_id):
             
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+# ─── New API Routes: Chatbot ───────────────────────────────────────────────────
+
+@app.route("/api/chat", methods=["POST"])
+@login_required
+def api_chat():
+    import google.generativeai as genai
+    from classroom_service import build_classroom_service, get_courses, get_students
+    import database
+    
+    data = request.json
+    if not data:
+         data = {}
+         
+    user_message = data.get("message")
+    course_context = data.get("course_id") # Optional context about where the user is
+    
+    if not user_message:
+        return jsonify({"error": "Message is required"}), 400
+        
+    api_key = os.getenv("GOOGLE_CLASSROOM_API_KEY") # This is actually Gemini API key based on .env configuration
+    if not api_key:
+         return jsonify({"error": "Gemini API key missing. Please configure GOOGLE_CLASSROOM_API_KEY in .env."}), 500
+         
+    # Setup LLM
+    try:
+        genai.configure(api_key=api_key)
+        model = genai.GenerativeModel("gemini-3-flash-preview")
+    except Exception as e:
+        return jsonify({"error": f"Failed to initialize Gemini: {str(e)}"}), 500
+    
+    # Gather System Context
+    credentials = _credentials_from_session()
+    service = build_classroom_service(credentials) if credentials else None
+    
+    context_str = "You are an AI Classroom Assistant helping a teacher analyze their class data.\n"
+    
+    if service:
+        try:
+             # Basic course list
+             courses = get_courses(service)
+             context_str += f"\nThe teacher has {len(courses)} active courses:\n"
+             for c in courses[:5]: # Limit to avoid massive context
+                 context_str += f"- {c.get('name')} (ID: {c.get('id')})\n"
+                 
+             if course_context:
+                 # Focus on the specific course
+                 course = next((c for c in courses if str(c.get('id', '')) == str(course_context)), None)
+                 if course:
+                     context_str += f"\nCurrently focusing on course: {course.get('name')}\n"
+                     
+                 # Get students for this course
+                 students = get_students(service, course_context)
+                 context_str += f"There are {len(students)} students in this course. Here is a snapshot of some students:\n"
+                 
+                 # Fetch DB performance for this course
+                 all_db_stats = database.get_all_student_stats()
+                 
+                 # Merge stats with names
+                 db_stats_map = {str(s["user_id"]): s for s in all_db_stats}
+                 for i, student in enumerate(students[:40]): # safe limit up to 40
+                     sid = str(student.get("id"))
+                     stats = db_stats_map.get(sid, {})
+                     avg_grade = stats.get("avg_grade", "N/A")
+                     subs = stats.get("total_submissions", 0)
+                     plag = stats.get("plagiarism_flags", 0)
+                     ai = stats.get("ai_flags", 0)
+                     context_str += f"- {student.get('name')}: Avg {avg_grade}%, {subs} submissions, {plag} copy flags, {ai} AI flags.\n"
+             else:
+                 # No specific course provided, give a global student snapshot from the DB
+                 context_str += "\nHere is a global snapshot of all students across all tracked courses:\n"
+                 all_student_stats = database.get_all_student_stats()
+                 for s in all_student_stats[:100]: # up to 100 students
+                     context_str += f"- {s.get('name')}: Avg {s.get('avg_grade')}%, {s.get('total_submissions')} submissions, {s.get('plagiarism_flags')} copy flags, {s.get('ai_flags')} AI flags.\n"
+                     
+             # --- DYNAMIC STUDENT CONTEXT INJECTION ---
+             # See if the user asked about a specific student by name
+             import re
+             msg_words = set(re.findall(r'\b\w+\b', user_message.lower()))
+             
+             # Fallback to check all students if we didn't already query them
+             if course_context:
+                 all_student_stats = database.get_all_student_stats()
+                 
+             mentioned_uids = set()
+             for s in all_student_stats:
+                 s_name = s.get("name", "").lower()
+                 if not s_name or s_name == "unknown":
+                     continue
+                 if s_name in user_message.lower():
+                     mentioned_uids.add(s["user_id"])
+                 else:
+                     first_name = s_name.split()[0]
+                     if first_name in msg_words and len(first_name) > 2:
+                         mentioned_uids.add(s["user_id"])
+                         
+             if mentioned_uids:
+                 context_str += "\n\nDETAILED CONTEXT FOR MENTIONED STUDENTS:\n"
+                 for uid in mentioned_uids:
+                     details = database.get_student_details(uid)
+                     if details:
+                         context_str += f"\n--- {details.get('name')} ---\n"
+                         context_str += f"Overall Avg: {details.get('avg_grade', 'N/A')}%, Total Assignments: {details.get('total_submissions', 0)}\n"
+                         context_str += "Recent Grades:\n"
+                         for g in details.get("grades", [])[:5]:
+                             pct = g.get('percentage')
+                             score = f"{pct}%" if pct is not None else "N/A"
+                             context_str += f"  - Score: {score}, Plagiarism: {g.get('plagiarism_score', 0)}%, AI: {g.get('ai_score', 0)}%, Feedback: {g.get('feedback', 'None')}\n"
+             # ----------------------------------------
+             
+        except Exception as e:
+             context_str += "\n(Failed to retrieve full classroom context)\n"
+             print("Context Error:", e) # Log the exact exception for debugging!
+             
+    prompt = f"""
+{context_str}
+
+Please answer the teacher's question using the context provided above. 
+Your tone should be helpful, encouraging, and professional.
+If they ask about a specific student and you see their data in the context, give a helpful summary.
+Keep your answer concise and format it cleanly in Markdown. Do not expose internal IDs unless asked.
+
+Teacher's Question: {user_message}
+"""
+    
+    try:
+        response = model.generate_content(prompt)
+        return jsonify({"response": response.text})
+    except Exception as e:
+        print(f"Chat error: {e}")
+        return jsonify({"error": "Failed to get response from AI."}), 500
 
 
 # ─── Allow OAuth over HTTP in development ────────────────────────────────────

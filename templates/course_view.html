@@ -180,10 +180,11 @@
                     class="leaderboard-rank {% if loop.index == 1 %}gold{% elif loop.index == 2 %}silver{% elif loop.index == 3 %}bronze{% else %}default{% endif %}">
                     {{ loop.index }}
                 </div>
-                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar"
-                    style="width:36px;height:36px;">
+                <div class="student-initials" style="width:36px;height:36px;border-radius:50%;background:{% if loop.index == 1 %}#f59e0b{% elif loop.index == 2 %}#94a3b8{% elif loop.index == 3 %}#d97706{% else %}linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%){% endif %};color:white;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:600;flex-shrink:0;">
+                    {{ student.name.split()[0][0] }}{{ student.name.split()[1][0] if student.name.split()|length > 1 else '' }}
+                </div>
                 <div class="leaderboard-info" style="flex:2;">
-                    <div class="leaderboard-name">{{ student.name }}</div>
+                    <a href="{{ url_for('student_view', course_id=course.id, user_id=student.id) }}" class="leaderboard-name hover-underline" style="color: var(--text-primary); font-weight: 500;">{{ student.name }}</a>
                     <div style="font-size: 0.78rem; color: var(--text-tertiary);">{{ student.email }}</div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -228,7 +229,9 @@
     {% if focus_students|length > 0 %}
     {% for student in focus_students %}
     <div class="focus-card">
-        <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar">
+        <div class="student-initials" style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg, var(--accent-rose) 0%, var(--accent-amber) 100%);color:white;display:flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:600;flex-shrink:0;">
+            {{ student.name.split()[0][0] }}{{ student.name.split()[1][0] if student.name.split()|length > 1 else '' }}
+        </div>
         <div class="focus-info">
             <div style="font-weight: 500;">{{ student.name }}</div>
             <div class="focus-reason">Average: {{ student.avg_grade }}% — {{ student.submissions }}/{{
@@ -270,8 +273,12 @@
                     <tr>
                         <td>
                             <div class="student-cell">
-                                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar">
-                                <div class="student-name">{{ student.name }}</div>
+                                <div class="student-initials" style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%);color:white;display:flex;align-items:center;justify-content:center;font-size:0.7rem;font-weight:600;flex-shrink:0;">
+                                    {{ student.name.split()[0][0] }}{{ student.name.split()[1][0] if student.name.split()|length > 1 else '' }}
+                                </div>
+                                <div class="student-name">
+                                    <a href="{{ url_for('student_view', course_id=course.id, user_id=student.id) }}" class="hover-underline" style="color: var(--text-primary); font-weight: 500;">{{ student.name }}</a>
+                                </div>
                             </div>
                         </td>
                         <td style="font-size: 0.85rem; color: var(--text-secondary);">{{ student.email }}</td>

@@ -464,6 +464,37 @@ ul, ol {
     text-overflow: ellipsis;
 }
 
+.sidebar-reset-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    margin-bottom: 0.75rem;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    border-radius: var(--radius-md);
+    color: #ef4444;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.sidebar-reset-btn:hover {
+    background: rgba(239, 68, 68, 0.2);
+    border-color: rgba(239, 68, 68, 0.4);
+}
+
+.sidebar-reset-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.sidebar-reset-btn svg {
+    flex-shrink: 0;
+}
+
 /* ── Main Content ─────────────────────────────────────────────────────────── */
 .main-content {
     margin-left: var(--sidebar-width);

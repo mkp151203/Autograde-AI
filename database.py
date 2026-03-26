@@ -526,3 +526,199 @@ def delete_resource(resource_id: int):
         conn.commit()
     finally:
         conn.close()
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  Student Statistics Functions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def get_all_student_stats() -> list:
+    """
+    Get aggregated statistics for all students across all courses.
+    Returns list of dicts with avg_grade, total_submissions, etc.
+    """
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute("""
+            SELECT 
+                user_id,
+                student_name,
+                COUNT(*) as total_submissions,
+                AVG(percentage) as avg_grade,
+                SUM(CASE WHEN plagiarism_flag = 1 THEN 1 ELSE 0 END) as plagiarism_flags,
+                SUM(CASE WHEN ai_flag = 1 THEN 1 ELSE 0 END) as ai_flags,
+                MAX(graded_at) as last_submission
+            FROM ai_grades
+            GROUP BY user_id
+            ORDER BY avg_grade DESC
+        """)
+        
+        results = []
+        for row in cursor.fetchall():
+            results.append({
+                "user_id": row["user_id"],
+                "name": row["student_name"] or "Unknown",
+                "total_submissions": row["total_submissions"],
+                "avg_grade": round(row["avg_grade"], 1) if row["avg_grade"] else 0,
+                "plagiarism_flags": row["plagiarism_flags"] or 0,
+                "ai_flags": row["ai_flags"] or 0,
+                "last_submission": row["last_submission"]
+            })
+        return results
+    finally:
+        conn.close()
+
+
+def get_student_details(user_id: str) -> dict:
+    """
+    Get detailed stats for a specific student across all assignments.
+    """
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute("""
+            SELECT 
+                user_id,
+                student_name,
+                course_id,
+                coursework_id,
+                grade,
+                percentage,
+                feedback,
+                plagiarism_score,
+                ai_score,
+                plagiarism_flag,
+                ai_flag,
+                graded_at
+            FROM ai_grades
+            WHERE user_id = ?
+            ORDER BY graded_at DESC
+        """, (user_id,))
+        
+        grades = []
+        student_name = "Unknown"
+        for row in cursor.fetchall():
+            student_name = row["student_name"] or student_name
+            grades.append({
+                "course_id": row["course_id"],
+                "coursework_id": row["coursework_id"],
+                "grade": row["grade"],
+                "percentage": row["percentage"],
+                "feedback": row["feedback"],
+                "plagiarism_score": row["plagiarism_score"],
+                "ai_score": row["ai_score"],
+                "plagiarism_flag": bool(row["plagiarism_flag"]),
+                "ai_flag": bool(row["ai_flag"]),
+                "graded_at": row["graded_at"]
+            })
+        
+        if not grades:
+            return None
+        
+        return {
+            "user_id": user_id,
+            "name": student_name,
+            "grades": grades,
+            "avg_grade": round(sum(g["percentage"] for g in grades) / len(grades), 1),
+            "total_submissions": len(grades)
+        }
+    finally:
+        conn.close()
+
+
+def get_top_performers(limit: int = 5) -> list:
+    """Get top performing students by average grade."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute("""
+            SELECT 
+                user_id,
+                student_name,
+                COUNT(*) as total_submissions,
+                AVG(percentage) as avg_grade
+            FROM ai_grades
+            GROUP BY user_id
+            HAVING total_submissions >= 1
+            ORDER BY avg_grade DESC
+            LIMIT ?
+        """, (limit,))
+        
+        results = []
+        for row in cursor.fetchall():
+            results.append({
+                "user_id": row["user_id"],
+                "name": row["student_name"] or "Unknown",
+                "total_submissions": row["total_submissions"],
+                "avg_grade": round(row["avg_grade"], 1) if row["avg_grade"] else 0
+            })
+        return results
+    finally:
+        conn.close()
+
+
+def get_recent_graded_submissions(limit: int = 10) -> list:
+    """Get recently graded submissions for dashboard display."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute("""
+            SELECT 
+                user_id,
+                student_name,
+                course_id,
+                coursework_id,
+                grade,
+                percentage,
+                plagiarism_flag,
+                ai_flag,
+                graded_at
+            FROM ai_grades
+            ORDER BY graded_at DESC
+            LIMIT ?
+        """, (limit,))
+        
+        results = []
+        for row in cursor.fetchall():
+            status = "graded"
+            if row["plagiarism_flag"]:
+                status = "flagged"
+            elif row["ai_flag"]:
+                status = "ai_flagged"
+            
+            results.append({
+                "user_id": row["user_id"],
+                "student_name": row["student_name"],
+                "course_id": row["course_id"],
+                "coursework_id": row["coursework_id"],
+                "grade": row["grade"],
+                "percentage": row["percentage"],
+                "status": status,
+                "graded_at": row["graded_at"]
+            })
+        return results
+    finally:
+        conn.close()
+
+
+def reset_all_data():
+    """
+    Clear all data from all tables in the database.
+    Returns count of deleted records per table.
+    """
+    conn = get_db_connection()
+    try:
+        counts = {}
+        
+        # Get counts before deletion
+        for table in ['cached_submissions', 'ai_grades', 'answer_keys', 'saved_resources']:
+            cursor = conn.execute(f"SELECT COUNT(*) as cnt FROM {table}")
+            counts[table] = cursor.fetchone()['cnt']
+        
+        # Delete all data from tables
+        conn.execute("DELETE FROM cached_submissions")
+        conn.execute("DELETE FROM ai_grades")
+        conn.execute("DELETE FROM answer_keys")
+        conn.execute("DELETE FROM saved_resources")
+        
+        conn.commit()
+        return counts
+    finally:
+        conn.close()

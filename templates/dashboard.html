@@ -114,7 +114,6 @@
 <div style="margin-bottom: 2rem;">
     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
         <h3 style="font-size: 1.15rem; font-weight: 600;">Your Courses</h3>
-        <button class="btn btn-ghost btn-sm">View All →</button>
     </div>
     <div class="course-grid stagger">
         {% for course in courses %}
@@ -163,7 +162,6 @@
     <div class="card animate-fade-in">
         <div class="card-header">
             <h3>Recent Submissions</h3>
-            <button class="btn btn-ghost btn-sm">View All</button>
         </div>
         <div class="table-container">
             <table class="data-table">
@@ -180,7 +178,9 @@
                     <tr>
                         <td>
                             <div class="student-cell">
-                                <img src="{{ sub.student.avatar }}" alt="{{ sub.student.name }}" class="student-avatar">
+                                <div class="student-initials" style="width:32px;height:32px;border-radius:50%;background:var(--accent-indigo);color:white;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:600;">
+                                    {{ sub.student.initials }}
+                                </div>
                                 <div>
                                     <div class="student-name">{{ sub.student.name }}</div>
                                 </div>
@@ -191,7 +191,7 @@
                             {% if sub.ai_grade is not none %}
                             <span
                                 style="font-weight: 600; color: {% if sub.ai_grade >= 80 %}var(--accent-emerald){% elif sub.ai_grade >= 60 %}var(--accent-amber){% else %}var(--accent-rose){% endif %};">
-                                {{ sub.ai_grade }}%
+                                {{ sub.ai_grade|round|int }}%
                             </span>
                             {% else %}
                             <span style="color: var(--text-tertiary);">—</span>
@@ -222,16 +222,18 @@
             <span class="badge badge-info">Across all courses</span>
         </div>
         <div class="card-body">
-            {% for student in students|sort(attribute='avg_grade', reverse=True) %}
-            {% if loop.index <= 5 %} <div class="leaderboard-item">
-                <div
-                    class="leaderboard-rank {% if loop.index == 1 %}gold{% elif loop.index == 2 %}silver{% elif loop.index == 3 %}bronze{% else %}default{% endif %}">
+            {% for student in top_performers %}
+            {% if loop.index <= 5 %}
+            <div class="leaderboard-item">
+                <div class="leaderboard-rank {% if loop.index == 1 %}gold{% elif loop.index == 2 %}silver{% elif loop.index == 3 %}bronze{% else %}default{% endif %}">
                     {{ loop.index }}
                 </div>
-                <img src="{{ student.avatar }}" alt="{{ student.name }}" class="student-avatar"
-                    style="width:32px;height:32px;">
+                <div class="student-initials" style="width:32px;height:32px;border-radius:50%;background:{% if loop.index == 1 %}#f59e0b{% elif loop.index == 2 %}#94a3b8{% elif loop.index == 3 %}#d97706{% else %}var(--accent-indigo){% endif %};color:white;display:flex;align-items:center;justify-content:center;font-size:0.7rem;font-weight:600;">
+                    {{ student.name.split()[0][0] }}{{ student.name.split()[1][0] if student.name.split()|length > 1 else '' }}
+                </div>
                 <div class="leaderboard-info">
                     <div class="leaderboard-name">{{ student.name }}</div>
+                    <div style="font-size:0.7rem;color:var(--text-tertiary);">{{ student.total_submissions }} submission{% if student.total_submissions != 1 %}s{% endif %}</div>
                 </div>
                 <div class="leaderboard-bar-container">
                     <div class="progress-bar">
@@ -240,11 +242,16 @@
                     </div>
                 </div>
                 <div class="leaderboard-score">{{ student.avg_grade }}%</div>
+            </div>
+            {% endif %}
+            {% else %}
+            <div style="text-align:center;padding:2rem;color:var(--text-tertiary);">
+                <p>No graded submissions yet</p>
+                <p style="font-size:0.8rem;">Grade some assignments to see top performers</p>
+            </div>
+            {% endfor %}
         </div>
-        {% endif %}
-        {% endfor %}
     </div>
-</div>
 </div>
 
 <style>

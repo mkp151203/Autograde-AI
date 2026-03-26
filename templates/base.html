@@ -53,10 +53,9 @@
                     class="sidebar-link {% if request.endpoint == 'ai_detect' %}active{% endif %}">
                     <svg class="sidebar-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path
-                            d="M12 2a4 4 0 0 1 4 4v1a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-1v3l-3-3H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2V6a4 4 0 0 1 3-3.87" />
-                        <circle cx="12" cy="18" r="3" />
-                        <path d="M12 15v-2" />
+                        <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2z" />
+                        <circle cx="8" cy="14" r="1" />
+                        <circle cx="16" cy="14" r="1" />
                     </svg>
                     AI Detect
                 </a>
@@ -83,6 +82,15 @@
             </nav>
 
             <div class="sidebar-footer">
+                <button onclick="resetAllData()" class="sidebar-reset-btn" title="Clear all cached data, grades, and uploads">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="1 4 1 10 7 10"/>
+                        <polyline points="23 20 23 14 17 14"/>
+                        <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/>
+                    </svg>
+                    <span>Reset All Data</span>
+                </button>
                 <a href="{{ url_for('logout') }}" class="sidebar-user">
                     <img src="{{ user.avatar }}" alt="{{ user.name }}" class="sidebar-avatar">
                     <div class="sidebar-user-info">
@@ -138,7 +146,416 @@
         </main>
     </div>
 
+    <script>
+    async function resetAllData() {
+        const confirmed = confirm(
+            'Are you sure you want to reset ALL data?\n\n' +
+            'This will permanently delete:\n' +
+            '• All cached submissions\n' +
+            '• All AI grades\n' +
+            '• All answer keys\n' +
+            '• All saved resources\n' +
+            '• All uploaded files\n\n' +
+            'This action cannot be undone!'
+        );
+        
+        if (!confirmed) return;
+        
+        // Double confirm for safety
+        const doubleConfirm = confirm('This is your last chance! Are you ABSOLUTELY sure?');
+        if (!doubleConfirm) return;
+        
+        try {
+            const btn = document.querySelector('.sidebar-reset-btn');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span>Resetting...</span>';
+            }
+            
+            const response = await fetch('/api/reset-all', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                alert(
+                    'All data has been cleared!\n\n' +
+                    'Deleted:\n' +
+                    `• ${data.deleted.cached_submissions} cached submissions\n` +
+                    `• ${data.deleted.ai_grades} AI grades\n` +
+                    `• ${data.deleted.answer_keys} answer keys\n` +
+                    `• ${data.deleted.saved_resources} saved resources\n` +
+                    `• ${data.deleted.upload_folders} upload folders`
+                );
+                // Reload page to reflect changes
+                window.location.reload();
+            } else {
+                alert('Error: ' + (data.error || 'Failed to reset data'));
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg><span>Reset All Data</span>';
+                }
+            }
+        } catch (e) {
+            alert('Network error: ' + e.message);
+            const btn = document.querySelector('.sidebar-reset-btn');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg><span>Reset All Data</span>';
+            }
+        }
+    }
+    </script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    
+    <!-- ═══ AI Chatbot Widget ═══ -->
+    <style>
+        #ai-chatbot-widget {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 9999;
+            font-family: inherit;
+        }
+        .robot-btn {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%);
+            color: white;
+            border: none;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .robot-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 16px rgba(99, 102, 241, 0.5);
+        }
+        .robot-btn svg { width: 28px; height: 28px; }
+        
+        .chatbot-window {
+            position: absolute;
+            bottom: 72px;
+            right: 0;
+            width: 350px;
+            height: 500px;
+            max-height: calc(100vh - 120px);
+            background: var(--bg-card);
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transition: opacity 0.3s, transform 0.3s;
+            transform-origin: bottom right;
+        }
+        .chatbot-window.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.9);
+        }
+        
+        .chatbot-header {
+            background: linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-violet) 100%);
+            color: white;
+            padding: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 500;
+            position: relative;
+        }
+        .robot-icon-small {
+            background: rgba(255,255,255,0.2);
+            padding: 4px;
+            border-radius: 50%;
+            display: flex;
+            margin-left: 10px;
+        }
+        
+        .chatbot-resize-handle {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 24px;
+            height: 24px;
+            cursor: nwse-resize;
+            z-index: 10;
+            display: flex;
+            align-items: flex-start;
+            justify-content: flex-start;
+            padding: 6px;
+            color: rgba(255, 255, 255, 0.8);
+            border-bottom-right-radius: 12px;
+            transition: background 0.2s, color 0.2s;
+        }
+        .chatbot-resize-handle:hover, .chatbot-resize-handle:active {
+            background: rgba(255, 255, 255, 0.25);
+            color: white;
+        }
+        
+        .chatbot-messages {
+            flex: 1;
+            padding: 1rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            background: var(--bg-main);
+        }
+        
+        .chat-message {
+            max-width: 85%;
+            padding: 0.75rem 1rem;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        .chat-message.bot {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+        }
+        .chat-message.user {
+            background: var(--accent-indigo);
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+        
+        .chatbot-input {
+            padding: 1rem;
+            background: var(--bg-card);
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            gap: 0.5rem;
+        }
+        .chatbot-input input {
+            flex: 1;
+            background: var(--bg-main);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.5rem 0.75rem;
+            color: var(--text-primary);
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .chatbot-input input:focus {
+            border-color: var(--accent-indigo);
+        }
+        
+        .chat-message.bot strong { font-weight: 600; color: var(--accent-indigo); }
+        .chat-message.bot p { margin: 0 0 0.5rem 0; }
+        .chat-message.bot p:last-child { margin: 0; }
+        .chat-message.bot ul { margin: 0 0 0.5rem 0; padding-left: 1.2rem; }
+        .typing-indicator { font-style: italic; color: var(--text-tertiary); font-size: 0.85rem; padding-left: 0.5rem; background: transparent !important; border: none !important; }
+    </style>
+
+    <div id="ai-chatbot-widget">
+        <!-- Floating Button -->
+        <button id="ai-chatbot-toggle" class="robot-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="10" rx="2" ry="2"/>
+                <circle cx="12" cy="5" r="2"/>
+                <path d="M12 7v4"/>
+                <line x1="8" y1="16" x2="8" y2="16"/>
+                <line x1="16" y1="16" x2="16" y2="16"/>
+            </svg>
+        </button>
+        
+        <!-- Chat Window -->
+        <div id="ai-chatbot-window" class="chatbot-window hidden">
+            <div class="chatbot-header">
+                <!-- Custom Resize Handle -->
+                <div id="ai-chatbot-resize-handle" class="chatbot-resize-handle" title="Drag to Resize">
+                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none">
+                        <line x1="4" y1="20" x2="20" y2="4"></line>
+                        <line x1="4" y1="12" x2="12" y2="4"></line>
+                        <line x1="4" y1="4" x2="4" y2="4"></line>
+                    </svg>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <div class="robot-icon-small">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="11" width="18" height="10" rx="2" ry="2"/>
+                            <circle cx="12" cy="5" r="2"/>
+                            <path d="M12 7v4"/>
+                            <line x1="8" y1="16" x2="8" y2="16"/>
+                            <line x1="16" y1="16" x2="16" y2="16"/>
+                        </svg>
+                    </div>
+                    <strong>AI Assistant</strong>
+                </div>
+                <button id="ai-chatbot-close" class="icon-btn" style="color: white;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div id="ai-chatbot-messages" class="chatbot-messages">
+                <div class="chat-message bot">
+                    Hi! I'm your AI Classroom Assistant. Ask me anything about your students, courses, or grading!
+                </div>
+            </div>
+            <div class="chatbot-input">
+                <script>
+                    window.CURRENT_COURSE_ID = "{{ course.id if course else '' }}";
+                </script>
+                <input type="text" id="ai-chatbot-input-field" placeholder="Ask a question..." autocomplete="off">
+                <button id="ai-chatbot-send" class="btn btn-primary" style="padding: 0.5rem;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="22" y1="2" x2="11" y2="13"/>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const toggleBtn = document.getElementById('ai-chatbot-toggle');
+        const closeBtn = document.getElementById('ai-chatbot-close');
+        const windowEl = document.getElementById('ai-chatbot-window');
+        const inputField = document.getElementById('ai-chatbot-input-field');
+        const sendBtn = document.getElementById('ai-chatbot-send');
+        const messagesEl = document.getElementById('ai-chatbot-messages');
+        
+        function toggleChat() {
+            windowEl.classList.toggle('hidden');
+            if (!windowEl.classList.contains('hidden')) {
+                inputField.focus();
+            }
+        }
+    
+        toggleBtn.addEventListener('click', toggleChat);
+        closeBtn.addEventListener('click', () => windowEl.classList.add('hidden'));
+    
+        function addMessage(text, sender) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `chat-message ${sender}`;
+            
+            if (sender === 'bot') {
+                // simple markdown fallback
+                let html = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                html = html.split('\n').map(p => {
+                    let cleaned = p.trim();
+                    if (!cleaned) return '';
+                    if(cleaned.startsWith('- ')) return `<li>${cleaned.substring(2)}</li>`;
+                    if(cleaned.startsWith('* ')) return `<li>${cleaned.substring(2)}</li>`;
+                    return `<p>${cleaned}</p>`;
+                }).join('');
+                html = html.replace(/(<li>.*?<\/li>)+/g, match => `<ul>${match}</ul>`);
+                msgDiv.innerHTML = html;
+            } else {
+                msgDiv.textContent = text;
+            }
+            
+            messagesEl.appendChild(msgDiv);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+    
+        async function sendMessage() {
+            const text = inputField.value.trim();
+            if (!text) return;
+    
+            addMessage(text, 'user');
+            inputField.value = '';
+            inputField.disabled = true;
+            sendBtn.disabled = true;
+    
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'chat-message bot typing-indicator';
+            loadingDiv.textContent = 'Thinking...';
+            messagesEl.appendChild(loadingDiv);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+    
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        message: text,
+                        course_id: window.CURRENT_COURSE_ID
+                    })
+                });
+                const data = await response.json();
+                loadingDiv.remove();
+                
+                if (data.error) {
+                    addMessage('Error: ' + data.error, 'bot');
+                } else {
+                    addMessage(data.response, 'bot');
+                }
+            } catch (err) {
+                loadingDiv.remove();
+                addMessage('Network Error: Could not connect to AI.', 'bot');
+            } finally {
+                inputField.disabled = false;
+                sendBtn.disabled = false;
+                inputField.focus();
+            }
+        }
+    
+        sendBtn.addEventListener('click', sendMessage);
+        inputField.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+        
+        // --- Custom Resize Logic ---
+        const resizeHandle = document.getElementById('ai-chatbot-resize-handle');
+        let isResizing = false;
+        let startX, startY, startWidth, startHeight;
+
+        resizeHandle.addEventListener('mousedown', (e) => {
+            isResizing = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            startWidth = parseInt(document.defaultView.getComputedStyle(windowEl).width, 10);
+            startHeight = parseInt(document.defaultView.getComputedStyle(windowEl).height, 10);
+            e.preventDefault(); // Prevent text selection while dragging
+            document.body.style.cursor = 'nwse-resize';
+            windowEl.style.transition = 'none'; // Disable transition for smooth dragging
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isResizing) return;
+            
+            // For a top-left handle on a bottom-right anchored window:
+            // Mouse moving LEFT (negative deltaX) -> Increase width
+            // Mouse moving UP (negative deltaY) -> Increase height
+            const newWidth = startWidth - (e.clientX - startX);
+            const newHeight = startHeight - (e.clientY - startY);
+            
+            if (newWidth > 320 && newWidth < window.innerWidth * 0.95) {
+                windowEl.style.width = newWidth + 'px';
+            }
+            if (newHeight > 400 && newHeight < window.innerHeight - 120) {
+                windowEl.style.height = newHeight + 'px';
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (isResizing) {
+                isResizing = false;
+                document.body.style.cursor = 'default';
+                windowEl.style.transition = 'opacity 0.3s, transform 0.3s'; // Re-enable transitions
+            }
+        });
+    });
+    </script>
+
     {% block scripts %}{% endblock %}
 </body>
 
