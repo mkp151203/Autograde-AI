@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initSidebarToggle();
     initFilters();
     initToast();
+    initHeaderSearch();
 });
 
 /* ── Tab Switching ────────────────────────────────────────────────────────── */
@@ -85,6 +86,141 @@ function initFilters() {
                 row.style.display = 'none';
             }
         });
+    });
+}
+
+/* ── Global Header Search ────────────────────────────────────────────────── */
+function initHeaderSearch() {
+    const form = document.getElementById('global-search-form');
+    const input = document.getElementById('global-header-search');
+    const pageContent = document.querySelector('.page-content');
+
+    if (!form || !input || !pageContent) return;
+
+    function searchableTargets() {
+        return Array.from(pageContent.querySelectorAll(
+            '.data-table tbody tr, .course-card, .focus-card, .similarity-pair, .resource-item, .saved-resource-card, .resource-result-card'
+        ));
+    }
+
+    function clearTargetFiltering() {
+        searchableTargets().forEach(el => el.removeAttribute('data-header-search-hidden'));
+        clearNavHighlights();
+        input.title = '';
+    }
+
+    function clearNavHighlights() {
+        document.querySelectorAll('.sidebar-link.search-match').forEach(link => {
+            link.classList.remove('search-match');
+        });
+    }
+
+    function highlightNavMatches(query) {
+        clearNavHighlights();
+        if (!query) return 0;
+
+        const links = Array.from(document.querySelectorAll('.sidebar-link'));
+        let count = 0;
+
+        links.forEach(link => {
+            const text = (link.textContent || '').toLowerCase();
+            if (text.includes(query)) {
+                link.classList.add('search-match');
+                count += 1;
+            }
+        });
+
+        return count;
+    }
+
+    function applySearch(query) {
+        const q = (query || '').trim().toLowerCase();
+        const targets = searchableTargets();
+
+        if (!q) {
+            clearTargetFiltering();
+            return { pageMatches: 0, navMatches: 0 };
+        }
+
+        let pageMatches = 0;
+        targets.forEach(el => {
+            const haystack = (el.textContent || '').toLowerCase();
+            const matched = haystack.includes(q);
+            if (matched) {
+                el.removeAttribute('data-header-search-hidden');
+                pageMatches += 1;
+            } else {
+                el.setAttribute('data-header-search-hidden', '1');
+            }
+        });
+
+        const navMatches = highlightNavMatches(q);
+        input.title = `${pageMatches} page result${pageMatches === 1 ? '' : 's'}`;
+
+        return { pageMatches, navMatches };
+    }
+
+    function flashMatch(target) {
+        target.classList.add('header-search-hit');
+        setTimeout(() => target.classList.remove('header-search-hit'), 1400);
+    }
+
+    function firstVisibleTarget() {
+        return searchableTargets().find(el => !el.hasAttribute('data-header-search-hidden'));
+    }
+
+    function submitSearch() {
+        const q = input.value.trim();
+        if (!q) {
+            clearTargetFiltering();
+            return;
+        }
+
+        const { pageMatches, navMatches } = applySearch(q);
+        const firstPageMatch = firstVisibleTarget();
+
+        if (firstPageMatch) {
+            firstPageMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            flashMatch(firstPageMatch);
+            if (typeof showToast === 'function') {
+                showToast(`Found ${pageMatches} match${pageMatches === 1 ? '' : 'es'} on this page`, 'success');
+            }
+            return;
+        }
+
+        if (navMatches > 0) {
+            const firstNavMatch = document.querySelector('.sidebar-link.search-match');
+            if (firstNavMatch && firstNavMatch.href) {
+                window.location.href = firstNavMatch.href;
+                return;
+            }
+        }
+
+        if (typeof showToast === 'function') {
+            showToast('No matching results found', 'warning');
+        }
+    }
+
+    input.addEventListener('input', () => {
+        applySearch(input.value);
+    });
+
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            input.value = '';
+            clearTargetFiltering();
+            return;
+        }
+
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            submitSearch();
+        }
+    });
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submitSearch();
     });
 }
 

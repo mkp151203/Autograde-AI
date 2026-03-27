@@ -585,6 +585,21 @@ ul, ol {
     color: var(--text-tertiary);
 }
 
+.page-content [data-header-search-hidden="1"] {
+    display: none !important;
+}
+
+.header-search-hit {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
+.sidebar-link.search-match {
+    background: var(--accent-cyan-dim);
+    color: var(--text-primary);
+}
+
 .icon-btn {
     width: 38px;
     height: 38px;

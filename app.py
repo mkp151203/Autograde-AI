@@ -523,6 +523,38 @@ def assignment_view(course_id, assignment_id):
     )
 
 
+@app.route("/assignment/<course_id>/<assignment_id>/ai-results")
+@login_required
+def assignment_ai_results(course_id, assignment_id):
+    from classroom_service import build_classroom_service, get_courses, get_assignments
+
+    credentials = _credentials_from_session()
+    if not credentials:
+        session.clear()
+        return redirect(url_for("login"))
+
+    service = build_classroom_service(credentials)
+    user = session["user"]
+    courses = get_courses(service)
+    course = next((c for c in courses if c["id"] == course_id), courses[0] if courses else {
+        "id": course_id, "name": "Course", "section": "", "color": "#6366f1"})
+
+    assignments = get_assignments(service, course_id)
+    assignment = next((a for a in assignments if a["id"] == assignment_id), assignments[0] if assignments else {
+        "id": assignment_id, "title": "Assignment", "due": "", "type": "pdf", "status": "active"})
+
+    start_grading = request.args.get("run", "0") == "1"
+
+    return render_template(
+        "ai_grading_results.html",
+        user=user,
+        course=course,
+        courses=courses,
+        assignment=assignment,
+        start_grading=start_grading,
+    )
+
+
 @app.route("/submission/<submission_id>")
 @app.route("/submission/<course_id>/<coursework_id>/<user_id>")
 @login_required
@@ -1483,7 +1515,8 @@ def api_ai_grade_stream():
                     "plagiarism_score": result.get("plagiarism_score", 0),
                     "ai_score": result.get("ai_score", 0),
                     "plagiarism_flag": result.get("plagiarism_flag", False),
-                    "ai_flag": result.get("ai_flag", False)
+                    "ai_flag": result.get("ai_flag", False),
+                    "similar_to": result.get("similar_to", "")
                 })
             
             add_log("✓ All grades saved successfully!", "success", 100)
@@ -1693,7 +1726,8 @@ def api_ai_grade():
                 "plagiarism_score": result.get("plagiarism_score", 0),
                 "ai_score": result.get("ai_score", 0),
                 "plagiarism_flag": result.get("plagiarism_flag", False),
-                "ai_flag": result.get("ai_flag", False)
+                "ai_flag": result.get("ai_flag", False),
+                "similar_to": result.get("similar_to", "")
             })
         
         add_log("✓ All grades saved successfully!", "success", 100)
@@ -1737,16 +1771,28 @@ def api_save_grades():
     try:
         saved_count = 0
         for grade_data in grades:
+            user_id = grade_data.get("user_id")
+            if not user_id:
+                continue
+            existing = database.get_student_ai_grade(course_id, coursework_id, user_id) if user_id else None
+
             database.upsert_ai_grade({
                 "course_id": course_id,
                 "coursework_id": coursework_id,
-                "user_id": grade_data.get("user_id"),
+                "user_id": user_id,
                 "student_name": grade_data.get("name"),
                 "grade": grade_data.get("grade"),
                 "max_points": grade_data.get("max_points", 100),
                 "percentage": grade_data.get("percentage"),
-                "feedback": grade_data.get("feedback", ""),
-                "confidence": grade_data.get("confidence", 1.0)
+                "feedback": grade_data.get("feedback", existing.get("feedback", "") if existing else ""),
+                "strengths": grade_data.get("strengths", existing.get("strengths", "") if existing else ""),
+                "improvements": grade_data.get("improvements", existing.get("improvements", "") if existing else ""),
+                "confidence": grade_data.get("confidence", existing.get("confidence", 1.0) if existing else 1.0),
+                "plagiarism_score": grade_data.get("plagiarism_score", existing.get("plagiarism_score", 0) if existing else 0),
+                "ai_score": grade_data.get("ai_score", existing.get("ai_score", 0) if existing else 0),
+                "plagiarism_flag": grade_data.get("plagiarism_flag", existing.get("plagiarism_flag", False) if existing else False),
+                "ai_flag": grade_data.get("ai_flag", existing.get("ai_flag", False) if existing else False),
+                "similar_to": grade_data.get("similar_to", existing.get("similar_to", "") if existing else "")
             })
             saved_count += 1
         
@@ -1777,14 +1823,19 @@ def api_get_grades(course_id, coursework_id):
                     "user_id": user_id,
                     **grade_data
                 })
+
+            # Keep display stable in UI
+            grades_list.sort(key=lambda g: (g.get("student_name") or "").lower())
             
             # Calculate stats
             grade_values = [g["grade"] for g in grades_list if g.get("grade")]
+            graded_timestamps = [g.get("graded_at") for g in grades_list if g.get("graded_at")]
             stats = {
                 "total": len(grades_list),
                 "avg_grade": round(sum(grade_values) / len(grade_values), 1) if grade_values else 0,
                 "max_grade": max(grade_values) if grade_values else 0,
-                "min_grade": min(grade_values) if grade_values else 0
+                "min_grade": min(grade_values) if grade_values else 0,
+                "last_graded_at": max(graded_timestamps) if graded_timestamps else None
             }
             
             return jsonify({

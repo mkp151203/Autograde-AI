@@ -28,22 +28,27 @@
         </p>
     </div>
     <div style="display: flex; gap: 0.75rem;">
-        <button class="btn btn-secondary" onclick="analyzeAll()">
+        
+        <a class="btn btn-secondary" href="{{ url_for('assignment_ai_results', course_id=course.id, assignment_id=assignment.id) }}">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
+                <path d="M8 6h13" />
+                <path d="M8 12h13" />
+                <path d="M8 18h13" />
+                <path d="M3 6h.01" />
+                <path d="M3 12h.01" />
+                <path d="M3 18h.01" />
             </svg>
-            Analyze All
-        </button>
-        <button class="btn btn-primary" onclick="openGradingModal()">
+            Previous Results
+        </a>
+        <a class="btn btn-primary" href="{{ url_for('assignment_ai_results', course_id=course.id, assignment_id=assignment.id) }}?run=1">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 11l3 3L22 4" />
                 <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
             </svg>
             AI Grade All
-        </button>
+        </a>
     </div>
 </div>
 
@@ -610,6 +615,7 @@ const pageData = {
 // Grading results storage
 let gradingResults = [];
 let maxPoints = 100;
+let gradingProgressValue = 0;
 
 // Check for existing answer key on page load
 document.addEventListener('DOMContentLoaded', () => {
@@ -628,9 +634,20 @@ function addLog(message, type = 'info') {
     logsContainer.scrollTop = logsContainer.scrollHeight;
 }
 
-function updateProgress(percent, status) {
-    document.getElementById('progress-percent').textContent = percent + '%';
-    document.getElementById('progress-bar-fill').style.width = percent + '%';
+function updateProgress(percent, status, reset = false) {
+    const parsed = Number(percent);
+    const safePercent = Number.isFinite(parsed)
+        ? Math.max(0, Math.min(100, Math.round(parsed)))
+        : gradingProgressValue;
+
+    if (reset) {
+        gradingProgressValue = safePercent;
+    } else {
+        gradingProgressValue = Math.max(gradingProgressValue, safePercent);
+    }
+
+    document.getElementById('progress-percent').textContent = gradingProgressValue + '%';
+    document.getElementById('progress-bar-fill').style.width = gradingProgressValue + '%';
     if (status) {
         document.getElementById('progress-status').textContent = status;
     }
@@ -724,7 +741,7 @@ function openGradingModal() {
     
     // Reset logs
     document.getElementById('grading-logs').innerHTML = '';
-    updateProgress(0, 'Initializing...');
+    updateProgress(0, 'Initializing...', true);
     addLog('🚀 Starting AI grading process...', 'info');
     addLog('📋 Assignment: ' + pageData.assignmentTitle, 'info');
     
@@ -766,7 +783,7 @@ async function runAiGrading() {
                 }
                 
                 addLog(`🎉 Grading complete! ${data.results.length} submissions processed`, 'success');
-                updateProgress(100, 'Complete!');
+                updateProgress(100, 'Complete!', true);
                 
                 setTimeout(() => {
                     displayGradingResults({
@@ -913,7 +930,14 @@ async function saveAdjustedGrades() {
                 max_points: maxPoints,
                 percentage: Math.round((parseFloat(input.value) / maxPoints) * 100),
                 feedback: result.feedback,
-                confidence: result.confidence
+                confidence: result.confidence,
+                strengths: result.strengths,
+                improvements: result.improvements,
+                plagiarism_score: result.plagiarism_score || 0,
+                ai_score: result.ai_score || 0,
+                plagiarism_flag: !!result.plagiarism_flag,
+                ai_flag: !!result.ai_flag,
+                similar_to: result.similar_to || ""
             });
         }
     });

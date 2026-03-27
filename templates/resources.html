@@ -165,6 +165,15 @@
     .practice-questions li { margin-bottom: 0.25rem; }
     
     /* Saved Resource Card */
+    #savedResourcesGrid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1rem;
+        width: 100%;
+    }
+    #savedResourcesGrid > * {
+        min-width: 0;
+    }
     .saved-resource-card {
         background: var(--bg-card);
         border: 1px solid var(--border-subtle);
@@ -174,10 +183,20 @@
         gap: 1rem;
         align-items: flex-start;
         transition: all 0.2s;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
     }
     .saved-resource-card:hover {
         border-color: var(--accent-indigo);
         box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    @media (max-width: 640px) {
+        #savedResourcesGrid {
+            grid-template-columns: 1fr;
+        }
     }
     
     /* Save Modal */
@@ -716,7 +735,7 @@
                         <h4 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${res.title}</h4>
                         <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${res.description || 'No description'}</p>
                         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                            ${res.course_name ? `<span class="badge badge-info">${res.course_name}</span>` : ''}
+                            ${res.course_name ? `<span class="badge badge-info" style="max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${res.course_name}</span>` : ''}
                             <span style="font-size: 0.75rem; color: var(--text-tertiary);">${new Date(res.created_at).toLocaleDateString()}</span>
                         </div>
                     </div>

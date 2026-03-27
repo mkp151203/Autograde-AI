@@ -128,14 +128,20 @@
                     </div>
                 </div>
                 <div class="header-right">
-                    <div class="header-search">
+                    <form class="header-search" id="global-search-form" role="search" onsubmit="return false;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                             stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="11" cy="11" r="8" />
                             <path d="m21 21-4.3-4.3" />
                         </svg>
-                        <input type="text" placeholder="Search students, courses...">
-                    </div>
+                        <input
+                            type="text"
+                            id="global-header-search"
+                            name="q"
+                            placeholder="Search students, courses..."
+                            autocomplete="off"
+                            aria-label="Search students and courses">
+                    </form>
                 </div>
             </header>
 
