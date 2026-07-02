@@ -60,7 +60,7 @@ Automatically creates high-quality, curriclum-aligned study guides from a simple
         *   Practice Questions
     *   **Compilation:** The JSON is rendered into a professional, download-ready PDF using `FPDF`.
 
-### 4. 🏫 Google Classroom Integration
+### 4. 🏫 Google Classroom Integration: 
 Seamlessly connects with your Google Classroom courses.
 
 *   **OAuth 2.0:** Securely authenticates users using Google Sign-In.
